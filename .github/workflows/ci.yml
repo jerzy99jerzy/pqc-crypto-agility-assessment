@@ -25,7 +25,7 @@ jobs:
       - name: Verify
         run: make verify
 
-  # Cheap checks that need no interpreter. Borrowed from cve-digest, where the
+  # Cheap checks that need no interpreter. Borrowed from Rappaport (cve-digest), where the
   # same two things had already gone wrong once.
   hygiene:
     runs-on: ubuntu-latest

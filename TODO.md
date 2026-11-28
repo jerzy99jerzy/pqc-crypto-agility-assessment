@@ -186,10 +186,25 @@ Finished items move to the list at the end with the release they landed in.
   differ.
 - It needs one paragraph in `LICENSING.md`, or a decision to converge.
 
+### T28 Converge with the portfolio standard, or keep the departures
+- Status: `decision`
+- `ENGINEERING.md` section 14 lists four places this repository departs from
+  the standard it carries: rebase merge where the standard squashes,
+  `enforce_admins` where it keeps the bypass, three-segment versions where the
+  sibling repositories use four, and three gate targets it does not run.
+- Each is defensible here; the standard asks for one scheme across
+  repositories, and a reader of two of them sees two.
+- Acceptance test: each row of section 14 either removed, with the repository
+  changed to match, or marked as kept with the date of the decision.
+
 ---
 
 ## Done
 
+- Portfolio standard: `ENGINEERING.md` 1.5 with this repository's departures in
+  section 14, a pull request template, dependabot for action pins, `CLAUDE.md`
+  with the push rule, and the README's documentation, security and author
+  sections (0.15.8)
 - Layout check on a checkout without `.git`: `.gitignore` read directly when git
   does not know the tree; `make verify` green on a tracked-file copy (T22,
   0.15.7)

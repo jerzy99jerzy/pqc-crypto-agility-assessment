@@ -404,7 +404,7 @@ pqc-crypto-agility-assessment/
 │   │   ├── certparse.py      #     X.509 dimension extraction, PQC OID aware, never raises
 │   │   ├── store.py          #     idempotent per-host store, atomic writes, TTL
 │   │   ├── disclosure.py     #     scope statement as an executable guard
-│   │   ├── select_targets.py #     ranking -> targets + committed selection manifest
+│   │   ├── select_targets.py #     ranking to targets and a committed selection manifest
 │   │   ├── crosscheck.py     #     reported estate vs public CT footprint, counts only
 │   │   ├── keys.py           #     at-rest key inventory: the wrapping layer, counts only
 │   │   └── passive_cert.py   #     CLI: collect, then aggregate to sector level
@@ -414,9 +414,9 @@ pqc-crypto-agility-assessment/
 │   │   ├── hndl_score.py     #   scoring engine, no hardcoded constants
 │   │   └── weights.yaml      #   milestone, weights, sector horizons, assumptions
 │   ├── inventory/
-│   │   └── pqc_capability.py #   software inventory -> capability verdicts, version aware
+│   │   └── pqc_capability.py #   software inventory to capability verdicts, version aware
 │   └── reporting/
-│       ├── build_report.py   #   aggregates -> docs/report.md; HTML chart reads date pairs
+│       ├── build_report.py   #   aggregates to docs/report.md; HTML chart reads date pairs
 │       ├── html_report.py    #   single file, no network, chart gated to first-party
 │       └── limitations.py    #   the limits both reports print, checked against README
 ├── detection/
@@ -468,6 +468,7 @@ pqc-crypto-agility-assessment/
 │   └── lint_prose.py
 ├── README.md
 ├── ENGINEERING.md            # portable standard, every rule traced to a defect
+├── CLAUDE.md                 # rules for AI coding sessions: no push to main, no tags
 ├── CONTRIBUTING.md           # invariants a contributor must not break
 ├── SECURITY.md               # reporting a defect in the guard
 ├── LICENSE                   # AGPL-3.0-only
@@ -478,7 +479,8 @@ pqc-crypto-agility-assessment/
 ├── Makefile                  # `make verify` is the only gate anyone needs
 ├── pyproject.toml            # installable, console scripts, ruff, mypy, coverage
 ├── requirements.txt          # mirrors pyproject; pyproject is the source of truth
-└── .github/workflows/ci.yml  # calls `make verify`, plus hygiene and tag checks
+└── .github/                  # ci.yml calls `make verify` plus hygiene and tag checks;
+                              # dependabot moves action pins; the pull request template
 ```
 
 The separation between `collectors/` and `active/` is load bearing. Targets are
@@ -699,6 +701,35 @@ Gaps that affect the numbers today `[measured]`:
 - One real collection exists, partial: one sector of nine, and that sector is
   below the minimum bucket, so the committed aggregate publishes no sector
   ([`docs/FIELD-RUN.md`](./docs/FIELD-RUN.md)).
+
+## Documentation
+
+| Read | When |
+| --- | --- |
+| [`docs/MVP.md`](./docs/MVP.md) | you want what finished means for each audience |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | you want what talks to what, with a block-to-document index |
+| [`docs/MECHANISMS.md`](./docs/MECHANISMS.md) | you want how each mechanism works |
+| [`docs/METHODOLOGY.md`](./docs/METHODOLOGY.md) | you want what may be claimed from the data, and the defect log |
+| [`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md) | you review the guard and the number as a security boundary |
+| [`docs/DECISIONS.md`](./docs/DECISIONS.md) | you want the rejected options and what would reopen each |
+| [`docs/FIELD-RUN.md`](./docs/FIELD-RUN.md) | you run the pipeline against a real target set |
+| [`docs/COMPETITORS.md`](./docs/COMPETITORS.md) | you want what else exists and what that leaves standing |
+| [`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md) | you want the issuance-cadence proposal |
+| [`detection/README.md`](./detection/README.md) | you deploy the detection pack and want its validation status |
+| [`ENGINEERING.md`](./ENGINEERING.md) | you want the standard this repository is held to |
+| [`CONTRIBUTING.md`](./CONTRIBUTING.md) | you change the repository |
+| [`CHANGELOG.md`](./CHANGELOG.md) | you want every release, with each defect named |
+| [`TODO.md`](./TODO.md) | you want what is not done, each item with an acceptance test |
+
+## Security
+
+To report a defect in the guard, the allowlist or the provenance labels, see
+[`SECURITY.md`](./SECURITY.md).
+
+## Author
+
+Jerzy Siwecki, Warsaw. Security engineering, detection, cloud posture and
+AI-native security automation.
 
 ## On the name
 
