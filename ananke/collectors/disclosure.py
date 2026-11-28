@@ -101,6 +101,35 @@ _IPV6_CANDIDATE_RE = re.compile(
 _IPV6_IDENTIFIES_NOBODY = {"::", "::1"}
 
 
+# Certificate SHA-256 fingerprints, closing T25. A fingerprint resolves to a
+# host through the same public CT logs the data came from, so it is host
+# identity in hexadecimal. Until 0.15.6 the guard rejected it only under the
+# `sha256` key and passed the same value under any other key or inside a
+# string. Both spellings tools print are matched: 64 hex digits, and 32
+# colon-separated pairs. The lookarounds keep a longer hex run (a SHA-512) or a
+# longer colon run from matching on a shifted window, and other lengths (a git
+# commit, a SHA-1, a UUID without dashes) are not fingerprints of anything the
+# pipeline collects.
+_FINGERPRINT_RE = re.compile(
+    r"(?<![0-9a-f:])(?:[0-9a-f]{64}|[0-9a-f]{2}(?::[0-9a-f]{2}){31})(?![0-9a-f:])",
+    re.IGNORECASE,
+)
+
+# The two SHA-256 values a committed artefact is meant to carry: the selection
+# manifest pins its ranking file and its classification ruleset by hash, so a
+# reader can reproduce the denominator. Exempt by exact path, never by key name,
+# so a fingerprint under a key that merely ends in `_sha256` still fails.
+_FINGERPRINT_EXEMPT_PATHS = frozenset({
+    "$.source.file_sha256",
+    "$.classification.rules_sha256",
+})
+
+
+def find_fingerprints(text: str) -> list[str]:
+    """Return SHA-256 fingerprint-shaped values in `text`."""
+    return _FINGERPRINT_RE.findall(text)
+
+
 def find_ipv6(text: str) -> list[str]:
     """Return IPv6 literals in `text`, validated rather than pattern-guessed."""
     found = []
@@ -338,6 +367,11 @@ def assert_no_host_identifiers(payload: Any, path: str = "$") -> None:
             raise DisclosureViolation(
                 f"{path}: string contains an IPv4 literal: {match!r}"
             )
+        if path not in _FINGERPRINT_EXEMPT_PATHS:
+            for match in find_fingerprints(payload):
+                raise DisclosureViolation(
+                    f"{path}: string carries a SHA-256 fingerprint, which resolves "
+                    f"to a host through CT: {match[:8]}...")
 
 
 def assert_bucket_sizes(buckets: dict[str, int], minimum: int) -> None:
@@ -502,4 +536,5 @@ def scan_text(
     found += find_ipv6(text)
     found += [m for m in IPV4_RE.findall(text)
               if not (extra_allowed and m in extra_allowed)]
+    found += find_fingerprints(text)
     return found
