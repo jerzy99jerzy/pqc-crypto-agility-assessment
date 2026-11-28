@@ -63,10 +63,12 @@ Residual risk. Version 2.0 found punycode IDNs (`xn--bank-8qa.pl`), URLs with
 credentials, e-mail local parts, uppercase hosts and trailing-dot FQDNs caught,
 and IPv6 open. IPv6 literals, bare or bracketed, were closed in 0.14.0 (T14),
 and byte-string values that bypassed the walk were closed in the same release.
-Open, found for this revision: a certificate fingerprint is caught by field
-name only. Under the `sha256` key it fails; the same 64 hex characters under any
-other key, or inside a free-text string, pass (probed 2026-11-15, T25). A
-fingerprint resolves to a host through CT, so this is an A1 path.
+Found for revision 2.1 and closed in 0.15.6: a certificate fingerprint was
+caught by field name only. Under the `sha256` key it failed; the same 64 hex
+characters under any other key, or inside a free-text string, passed (probed
+2026-11-15, T25). A fingerprint resolves to a host through CT, so it was an A1
+path. Both spellings are now rejected by value in any position, pinned by
+`test_a_fingerprint_fails_the_structural_guard_in_any_position`.
 
 Sprint 10 added a variant that had already shipped: dictionary *keys*. The
 sector label supplied on the command line becomes a key in the committed
