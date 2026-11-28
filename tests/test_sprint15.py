@@ -1,7 +1,8 @@
 """Sprint 15 and its patch releases: the layout exemption applied both ways
 (0.15.1), report drift and the version string (0.15.2), citation hosts in
 prose (0.15.3), the prose lint (0.15.4), one suppression threshold per run
-(0.15.5), and fingerprints caught by value (0.15.6)."""
+(0.15.5), fingerprints caught by value (0.15.6), and the layout check on a
+checkout without `.git` (0.15.7)."""
 import subprocess
 
 import pytest
@@ -542,3 +543,84 @@ def test_the_manifest_hashes_pass_at_their_paths_and_nowhere_else():
 def test_the_prose_scan_reports_a_fingerprint_outside_code():
     assert scan_text(f"The leaf was {_FP}.") == [_FP]
     assert scan_text(f"The leaf was `{_FP}`.") == []
+
+
+# --------------------------------------------------------------------------- #
+# 0.15.7: the layout check on a checkout without .git (T22)
+# --------------------------------------------------------------------------- #
+import shutil  # noqa: E402
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+
+_REPO = _Path(__file__).resolve().parents[1]
+
+
+def _tracked_copy(dest: _Path) -> _Path:
+    """The tracked working tree, without .git: what `git archive` or a Docker
+    COPY of a release ships."""
+    if not _git_available():
+        pytest.skip("git not present in this environment")
+    listed = subprocess.run(["git", "-C", str(_REPO), "ls-files", "-z"],
+                            capture_output=True, text=True)
+    if listed.returncode != 0:
+        pytest.skip("not running from a git checkout")
+    for rel in filter(None, listed.stdout.split("\0")):
+        src = _REPO / rel
+        if src.is_file():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest / rel)
+    return dest
+
+
+def _lint_layout(tree: _Path) -> subprocess.CompletedProcess:
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "GIT_CEILING_DIRECTORIES": str(tree.parent)}
+    return subprocess.run([sys.executable, "tests/lint_layout.py"], cwd=tree,
+                          capture_output=True, text=True, env=env, timeout=120)
+
+
+def test_the_layout_check_passes_on_a_checkout_without_git(tmp_path):
+    """Until 0.15.7 the check asked `git check-ignore` only, so a release
+    tarball reported `data/raw/`, which the map draws and git ignores, as
+    drift, and `make verify` failed on it."""
+    tree = _tracked_copy(tmp_path / "tree")
+    assert not (tree / ".git").exists() and not (tree / "data" / "raw").exists()
+    (tree / "runs" / "20261129-0100").mkdir(parents=True)
+    result = _lint_layout(tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_without_git_an_undrawn_directory_still_fails(tmp_path):
+    """Negative control: the fallback excuses what .gitignore ignores, not
+    everything."""
+    tree = _tracked_copy(tmp_path / "tree")
+    (tree / "ananke" / "rogue").mkdir()
+    (tree / "ananke" / "rogue" / "module.py").write_text("", encoding="utf-8")
+    result = _lint_layout(tree)
+    assert result.returncode == 1
+    assert "'rogue' exists and the map does not mention it" in result.stdout
+
+
+@pytest.mark.parametrize("rel,is_dir,expected", [
+    ("data/raw", True, True),
+    ("data/raw/certs/h1.json", False, True),
+    ("data/aggregates/sectors.json", False, False),
+    ("config/targets.yaml", False, True),
+    ("config/targets.example.yaml", False, False),
+    ("ananke/collectors/__pycache__/x.cpython-313.pyc", False, True),
+    ("runs", True, True),
+    ("tests/fixtures/runs", True, True),
+    ("runs", False, False),
+    ("dist/pkg.tar.gz", False, True),
+])
+def test_the_fallback_reads_gitignore_as_git_does(rel, is_dir, expected):
+    import tests.lint_layout as lint
+    text = (_REPO / ".gitignore").read_text(encoding="utf-8")
+    assert lint.GitignoreFallback(text).ignores(rel, is_dir) is expected
+
+
+def test_the_fallback_handles_negation_anchoring_and_double_star():
+    import tests.lint_layout as lint
+    rules = lint.GitignoreFallback("*.log\n!keep.log\n/build/\ndocs/**/draft\n")
+    assert rules.ignores("a/b.log", False) and not rules.ignores("a/keep.log", False)
+    assert rules.ignores("build", True) and not rules.ignores("src/build", True)
+    assert rules.ignores("docs/x/y/draft", False) and rules.ignores("docs/draft", False)
