@@ -1,7 +1,7 @@
 """Sprint 15 and its patch releases: the layout exemption applied both ways
 (0.15.1), report drift and the version string (0.15.2), citation hosts in
-prose (0.15.3), the prose lint (0.15.4), and one suppression threshold per run
-(0.15.5)."""
+prose (0.15.3), the prose lint (0.15.4), one suppression threshold per run
+(0.15.5), and fingerprints caught by value (0.15.6)."""
 import subprocess
 
 import pytest
@@ -488,3 +488,57 @@ def test_the_committed_aggregate_holds_the_reconciled_policy():
         assert policy.get("min_bucket_counts") == "hosts_with_certificate"
     for name, agg in sectors["sectors"].items():
         assert agg["hosts_with_certificate"] >= policy["min_bucket_size"], name
+
+
+# --------------------------------------------------------------------------- #
+# 0.15.6: certificate fingerprints caught by value (T25)
+# --------------------------------------------------------------------------- #
+import hashlib  # noqa: E402
+
+from ananke.collectors.disclosure import (  # noqa: E402
+    assert_no_host_identifiers,
+    scan_text,
+)
+
+_FP = hashlib.sha256(b"a certificate nobody should be able to look up").hexdigest()
+_FP_COLON = ":".join(_FP[i:i + 2] for i in range(0, 64, 2)).upper()
+
+
+@pytest.mark.parametrize("payload", [
+    {"note": _FP},
+    {"note": f"replaced the certificate {_FP} last week"},
+    {"rows": [{"fingerprint": _FP.upper()}]},
+    {"note": f"SHA256 Fingerprint={_FP_COLON}"},
+])
+def test_a_fingerprint_fails_the_structural_guard_in_any_position(payload):
+    """Probed on 2026-11-15: rejected under `sha256`, passed under any other key
+    and inside a string. A fingerprint resolves to its host through CT."""
+    with pytest.raises(DisclosureViolation):
+        assert_no_host_identifiers(payload)
+
+
+@pytest.mark.parametrize("value", [
+    hashlib.sha1(b"x").hexdigest(),              # 40 hex: a git commit, a SHA-1
+    hashlib.md5(b"x").hexdigest(),               # 32 hex: a UUID without dashes
+    hashlib.sha512(b"x").hexdigest(),            # 128 hex: no 64-digit window
+    "OpenSSL 3.5.0 and NSS 3.118",
+    "deadbeef" * 7,                              # 56 hex
+])
+def test_hex_that_is_not_a_fingerprint_still_passes(value):
+    assert_no_host_identifiers({"note": value})
+
+
+def test_the_manifest_hashes_pass_at_their_paths_and_nowhere_else():
+    manifest = {"source": {"file_sha256": _FP},
+                "classification": {"rules_sha256": _FP}}
+    assert_no_host_identifiers(manifest)
+    with pytest.raises(DisclosureViolation):
+        assert_no_host_identifiers({"source": {"checksum": _FP}})
+    with pytest.raises(DisclosureViolation):
+        assert_no_host_identifiers({"classification": {"rules_sha256": _FP,
+                                                       "leaf_sha256": _FP}})
+
+
+def test_the_prose_scan_reports_a_fingerprint_outside_code():
+    assert scan_text(f"The leaf was {_FP}.") == [_FP]
+    assert scan_text(f"The leaf was `{_FP}`.") == []

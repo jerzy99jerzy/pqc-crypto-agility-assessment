@@ -357,7 +357,12 @@ def _scan_embedded_data(html_text: str) -> list[str]:
     The code around the data is repository-reviewed; the data is not, so the
     data gets the guard.
     """
-    from ananke.collectors.disclosure import HOSTNAME_RE, IPV4_RE, _is_allowed
+    from ananke.collectors.disclosure import (
+        HOSTNAME_RE,
+        IPV4_RE,
+        _is_allowed,
+        find_fingerprints,
+    )
     found: list[str] = []
     for m in _ACTIVE_BLOCK_RE.finditer(html_text):
         body = m.group(0)
@@ -365,6 +370,7 @@ def _scan_embedded_data(html_text: str) -> list[str]:
             for token in HOSTNAME_RE.findall(lit) + IPV4_RE.findall(lit):
                 if not _is_allowed(token):
                     found.append(token)
+            found += find_fingerprints(lit)
     return found
 
 
