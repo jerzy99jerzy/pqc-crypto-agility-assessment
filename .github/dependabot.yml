@@ -1,0 +1,11 @@
+# Moves the pins on the actions the workflow uses, one pull request per bump,
+# through the same required checks as any other change. Python dependencies are
+# left out on purpose: pyproject.toml declares floors rather than pins, and
+# requirements.txt mirrors it by hand, so a bot that edits one of the two files
+# creates exactly the drift the mirror note in that file warns about.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

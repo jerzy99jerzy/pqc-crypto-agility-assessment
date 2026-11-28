@@ -3,6 +3,44 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.15.8] - 2026-11-29
+
+The repository brought to the standard its sibling repositories carry. No
+code, aggregate, score or report text changed.
+
+### Fixed
+- **The release procedure named a pull request template that was not in the
+  tree.** Its `gh pr create --body-file .github/PULL_REQUEST_TEMPLATE.md` read
+  a file no commit had added. The template now exists, with the body structure
+  the procedure asks for and a self-review checklist whose every line names the
+  release that shipped its defect.
+- **`ENGINEERING.md` was version 1.0 while a sibling repository carried 1.4**,
+  and its own header said section 12 was dated. It is now 1.5: the 1.4 text,
+  plus the five rules this repository had added locally, rewritten without
+  repository names as 1.2 requires. Section 14 lists where this repository
+  departs from the standard: rebase merge, `enforce_admins`, three-segment
+  versions, and three gate targets it does not run. Whether to converge is a
+  decision, T28.
+- **The procedure for branches, pull requests and tags was written nowhere in
+  the repository.** `CONTRIBUTING.md` now states it.
+- The README's repository map carried three ASCII arrows in comments, which the
+  standard's no-ASCII-diagram rule counts; they are words now.
+
+### Added
+- `CLAUDE.md`: an AI coding session does not push to `main`, tag or merge, and
+  delivers a branch or a patch series with a manifest.
+- `.github/dependabot.yml` for action pins only. Python dependencies are left
+  out on purpose: `requirements.txt` mirrors `pyproject.toml` by hand, and a bot
+  editing one of the two files would create the drift the mirror note warns
+  about.
+- The README gains the documentation index, security and author sections the
+  sibling repositories carry. The CI comment names Rappaport by its codename
+  beside the `cve-digest` slug.
+
+### Verified
+- `make verify`: 325 passed, coverage 80.94%. `lint-prose` and
+  `lint-disclosure` scan the four new and rewritten documents.
+
 ## [0.15.7] - 2026-11-29
 
 `make verify` passes on a checkout without `.git`, closing T22. No aggregate,

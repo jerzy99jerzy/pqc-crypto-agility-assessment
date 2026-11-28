@@ -18,6 +18,29 @@ Stage new documentation before running it. The prose scan derives the permitted
 filenames from `git ls-files`, so the name of an untracked file is not yet
 known to it.
 
+## Branches, pull requests and releases
+
+`main` takes changes through a pull request only, including documentation and
+typo fixes, and `make verify` runs green before a branch is pushed.
+
+- One topic branch per change, named for the thing rather than the activity:
+  `feat/`, `rules/`, `fix/`, `docs/`, `chore/`, `refactor/`.
+- One pull request carries one version increment or none. A sprint is a MINOR
+  release; a fix or a document-only change is a PATCH.
+- Inside a branch, in order: code with its tests, then the documents, then the
+  version bump alone, touching only `pyproject.toml`.
+- Pull requests merge by rebase, so the bump stays a one-line commit and the
+  log reads as a version ledger. Squash is refused on a pull request that
+  carries a bump.
+- An annotated tag `vX.Y.Z` is cut on `main` after the merge, once the merged
+  commit is read with `git show --stat`, and pushed by name, never with
+  `--tags`.
+- The pull request body follows `.github/PULL_REQUEST_TEMPLATE.md`, whose
+  checklist lines each come from a defect this repository shipped.
+
+`ENGINEERING.md` section 14 records where this procedure departs from the
+portfolio standard.
+
 ## Non-negotiables
 
 These are enforced by code, not by review, and the enforcement is the point.
