@@ -1,6 +1,7 @@
 """Sprint 15 and its patch releases: the layout exemption applied both ways
 (0.15.1), report drift and the version string (0.15.2), citation hosts in
-prose (0.15.3), and the prose lint (0.15.4)."""
+prose (0.15.3), the prose lint (0.15.4), and one suppression threshold per run
+(0.15.5)."""
 import subprocess
 
 import pytest
@@ -280,3 +281,210 @@ def test_an_empty_file_list_fails_both_lints(monkeypatch):
     assert prose.main() == 1
     monkeypatch.setattr(disclosure, "tracked_files", lambda root=None: [])
     assert disclosure.check_docs(set())
+
+
+# --------------------------------------------------------------------------- #
+# 0.15.5: one suppression threshold per run, counted on hosts with a
+# certificate (T19)
+# --------------------------------------------------------------------------- #
+import json  # noqa: E402
+
+from ananke.collectors import passive_cert  # noqa: E402
+from ananke.collectors.disclosure import (  # noqa: E402
+    DEFAULT_MIN_BUCKET,
+    DisclosureViolation,
+    ThresholdMismatch,
+    resolve_min_bucket,
+)
+from ananke.collectors.store import HostStore  # noqa: E402
+
+_CERT = {
+    "key_algorithm": "RSA", "key_parameter": 2048, "key_quantum_vulnerable": True,
+    "signature_algorithm": "sha256WithRSAEncryption",
+    "signature_quantum_vulnerable": True, "valid_beyond_milestone": False,
+    "validity_days": 89, "not_after": "2027-01-01T00:00:00+00:00",
+    "issuer_o": "Example Trust Services",
+}
+
+
+def _dirs(tmp_path, monkeypatch, selected: int | None = 5):
+    import ananke.scoring.hndl_score as hs
+    raw, agg = tmp_path / "raw", tmp_path / "agg"
+    raw.mkdir()
+    agg.mkdir()
+    for module in (passive_cert, hs):
+        monkeypatch.setattr(module, "RAW_DIR", raw)
+        monkeypatch.setattr(module, "AGG_DIR", agg)
+    if selected is not None:
+        (agg / "selection_manifest.json").write_text(
+            json.dumps({"min_bucket_size": selected}), encoding="utf-8")
+    return raw, agg
+
+
+def _write(raw, sector: str, with_cert: int, without_cert: int = 0,
+           modality: str = "passive") -> None:
+    store = HostStore(raw)
+    for i in range(with_cert):
+        host = f"c{i}.{sector}.test"
+        store.write(host, {"host": host, "sector": sector, "modality": modality,
+                           "certificates": [dict(_CERT)]})
+    for i in range(without_cert):
+        host = f"n{i}.{sector}.test"
+        store.write(host, {"host": host, "sector": sector, "modality": modality,
+                           "certificates": []})
+
+
+def _aggregate(**kwargs) -> dict:
+    return json.loads(passive_cert.aggregate(**kwargs).read_text(encoding="utf-8"))
+
+
+def test_the_threshold_counts_hosts_with_a_certificate(tmp_path, monkeypatch):
+    """The shape of the 2026-08-06 field run: 12 hosts observed in education, 3
+    with a certificate. Every labelled counter in the bucket described the 3,
+    and 0.15.4 published them because it counted the 12."""
+    raw, _ = _dirs(tmp_path, monkeypatch)
+    _write(raw, "education", with_cert=3, without_cert=9)
+    payload = _aggregate()
+    assert payload["sectors"] == {}
+    policy = payload["disclosure_policy"]
+    assert policy["suppressed_sectors"] == ["education"]
+    assert policy["min_bucket_size"] == 5
+    assert policy["min_bucket_counts"] == "hosts_with_certificate"
+
+
+def test_aggregation_adopts_the_threshold_the_selection_recorded(tmp_path, monkeypatch):
+    raw, _ = _dirs(tmp_path, monkeypatch, selected=6)
+    _write(raw, "finance", with_cert=6)
+    _write(raw, "legal", with_cert=5)
+    payload = _aggregate()
+    policy = payload["disclosure_policy"]
+    assert set(payload["sectors"]) == {"finance"}
+    assert policy["suppressed_sectors"] == ["legal"]
+    assert policy["threshold_source"] == "selection_manifest"
+    assert policy["selection_min_bucket"] == 6
+    assert policy["override_reason"] is None
+
+
+def test_aggregation_refuses_a_threshold_the_selection_did_not_record(tmp_path, monkeypatch):
+    """The 2026-08-06 run aggregated at 1 against a manifest recorded at 5 and
+    nothing noticed. The same call now fails, and writes nothing."""
+    raw, agg = _dirs(tmp_path, monkeypatch)
+    _write(raw, "education", with_cert=3, without_cert=9)
+    with pytest.raises(ThresholdMismatch):
+        passive_cert.aggregate(min_bucket=1)
+    assert not (agg / "sectors.json").exists()
+
+
+def test_an_override_with_a_reason_is_recorded_in_the_aggregate(tmp_path, monkeypatch):
+    raw, _ = _dirs(tmp_path, monkeypatch)
+    _write(raw, "finance", with_cert=3)
+    reason = "pilot sample agreed at three hosts per sector"
+    payload = _aggregate(min_bucket=3, override_reason=reason)
+    policy = payload["disclosure_policy"]
+    assert "finance" in payload["sectors"]
+    assert policy["threshold_source"] == "override"
+    assert policy["min_bucket_size"] == 3
+    assert policy["selection_min_bucket"] == 5
+    assert policy["override_reason"] == reason
+
+
+def test_an_override_reason_is_guarded_like_any_other_value(tmp_path, monkeypatch):
+    raw, agg = _dirs(tmp_path, monkeypatch)
+    _write(raw, "finance", with_cert=3)
+    with pytest.raises(DisclosureViolation):
+        passive_cert.aggregate(min_bucket=3, override_reason="asked for by acme-bank.pl")
+    assert not (agg / "sectors.json").exists()
+
+
+def test_aggregation_and_scoring_suppress_the_same_sectors(tmp_path, monkeypatch):
+    """0.15.4 published education in the aggregate and suppressed it in the
+    scores, from one store: two stages, two defaults, two counted populations."""
+    import ananke.scoring.hndl_score as hs
+    raw, _ = _dirs(tmp_path, monkeypatch)
+    _write(raw, "education", with_cert=3, without_cert=9)
+    _write(raw, "finance", with_cert=5)
+    agg_policy = _aggregate()["disclosure_policy"]
+    scores = hs.score_from_store(hs.load_config())
+    assert set(scores["sectors"]) == {"finance"}
+    assert scores["disclosure_policy"]["suppressed_sectors"] == agg_policy["suppressed_sectors"]
+    for key in ("min_bucket_size", "min_bucket_counts", "threshold_source",
+                "selection_min_bucket"):
+        assert scores["disclosure_policy"][key] == agg_policy[key]
+
+
+def test_scoring_refuses_a_threshold_the_selection_did_not_record(tmp_path, monkeypatch):
+    import ananke.scoring.hndl_score as hs
+    raw, _ = _dirs(tmp_path, monkeypatch)
+    _write(raw, "finance", with_cert=5)
+    with pytest.raises(ThresholdMismatch):
+        hs.score_from_store(hs.load_config(), min_bucket=3)
+
+
+def test_a_first_party_estate_is_not_held_to_the_selection_threshold(tmp_path, monkeypatch):
+    """A committed CT manifest sits in data/aggregates/ in every checkout. It
+    must not suppress an operator's own two-host estate, in the aggregate or,
+    as 0.15.4 did, in the scores."""
+    import ananke.scoring.hndl_score as hs
+    raw, _ = _dirs(tmp_path, monkeypatch)
+    _write(raw, "logistics", with_cert=2, modality="first_party_offline")
+    payload = _aggregate(min_bucket=5)
+    assert "logistics" in payload["sectors"]
+    assert payload["disclosure_policy"]["threshold_source"] == "first_party_estate"
+    assert payload["disclosure_policy"]["min_bucket_size"] == 1
+    scores = hs.score_from_store(hs.load_config())
+    assert "logistics" in scores["sectors"]
+
+
+def test_a_manifest_that_cannot_be_read_fails_closed(tmp_path, monkeypatch):
+    raw, agg = _dirs(tmp_path, monkeypatch, selected=None)
+    (agg / "selection_manifest.json").write_text("{not json", encoding="utf-8")
+    _write(raw, "finance", with_cert=6)
+    with pytest.raises(ThresholdMismatch):
+        passive_cert.aggregate()
+
+
+def test_without_a_manifest_the_argument_or_the_default_applies(tmp_path, monkeypatch):
+    raw, _ = _dirs(tmp_path, monkeypatch, selected=None)
+    _write(raw, "finance", with_cert=DEFAULT_MIN_BUCKET)
+    policy = _aggregate()["disclosure_policy"]
+    assert (policy["threshold_source"], policy["min_bucket_size"]) == ("default", 5)
+    policy = _aggregate(min_bucket=2)["disclosure_policy"]
+    assert (policy["threshold_source"], policy["min_bucket_size"]) == ("argument", 2)
+
+
+def test_override_reasons_are_only_accepted_where_they_override():
+    with pytest.raises(ThresholdMismatch):
+        resolve_min_bucket(5, 5, "nothing to override")
+    with pytest.raises(ThresholdMismatch):
+        resolve_min_bucket(5, None, "no manifest to override")
+    with pytest.raises(ThresholdMismatch):
+        resolve_min_bucket(0, None)
+    with pytest.raises(ThresholdMismatch):
+        resolve_min_bucket(3, 5, "x" * 201)
+
+
+def test_the_collector_cli_exits_2_on_a_threshold_mismatch(tmp_path, monkeypatch):
+    raw, agg = _dirs(tmp_path, monkeypatch)
+    _write(raw, "finance", with_cert=6)
+    assert passive_cert.main(["--aggregate-only", "--min-bucket", "1"]) == 2
+    assert not (agg / "sectors.json").exists()
+
+
+def test_the_committed_aggregate_holds_the_reconciled_policy():
+    """An executable claim about committed data, because a code fix does not
+    clean what is already in the tree: every emitted sector clears the
+    threshold on hosts with a certificate, and the threshold is the one the
+    selection recorded unless an override says why."""
+    from ananke.collectors.passive_cert import AGG_DIR
+    sectors = json.loads((AGG_DIR / "sectors.json").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (AGG_DIR / "selection_manifest.json").read_text(encoding="utf-8"))
+    policy = sectors["disclosure_policy"]
+    if not policy.get("first_party_estate"):
+        if policy.get("threshold_source") == "override":
+            assert policy.get("override_reason")
+        else:
+            assert policy["min_bucket_size"] == manifest["min_bucket_size"]
+        assert policy.get("min_bucket_counts") == "hosts_with_certificate"
+    for name, agg in sectors["sectors"].items():
+        assert agg["hosts_with_certificate"] >= policy["min_bucket_size"], name

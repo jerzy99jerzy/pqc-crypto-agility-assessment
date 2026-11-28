@@ -16,11 +16,16 @@ Two checks:
   assert_bucket_sizes         statistical. Rejects sector buckets below the
                               declared minimum, because a bucket of one is a
                               named organisation wearing a sector label.
+
+The minimum itself is resolved once per stage by `resolve_min_bucket`, from the
+threshold the selection manifest recorded, so selection, aggregation and
+scoring cannot run at three different values without saying why.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import subprocess
 from functools import lru_cache
@@ -343,6 +348,126 @@ def assert_bucket_sizes(buckets: dict[str, int], minimum: int) -> None:
             f"sector buckets below min_bucket_size={minimum}: {too_small}. "
             "Suppress them before writing, do not report n=1 as a sector."
         )
+
+
+# --------------------------------------------------------------------------- #
+# One suppression threshold per run (T19)
+# --------------------------------------------------------------------------- #
+# Until 0.15.5 three commands took `--min-bucket` with the same default and
+# nothing compared them. The 2026-08-06 field run selected at 5 and aggregated
+# at 1, and the scorer, which kept its own default, would have suppressed the
+# sector the aggregate published. The selection manifest is where the run
+# records its threshold, so every later stage reads it from there.
+
+DEFAULT_MIN_BUCKET = 5
+
+# The population the threshold is counted on. Every labelled counter in a
+# sector bucket (key algorithms, quantum-vulnerable keys, validity, issuers,
+# the decision layer) describes the hosts that had a parsed certificate, so
+# that is the number the minimum protects. `hosts_observed` also counts hosts
+# that contribute to no labelled figure: on the 2026-08-06 run, education
+# cleared a threshold of 5 at 12 hosts observed while every label in the
+# bucket described 3. The scorer already counted this way.
+MIN_BUCKET_COUNTS = "hosts_with_certificate"
+
+_OVERRIDE_REASON_MAX = 200
+
+
+class ThresholdMismatch(DisclosureViolation):
+    """A stage was asked for a threshold the selection manifest did not record.
+
+    A subclass of DisclosureViolation, so a caller that fails closed on the
+    guard fails closed on this too.
+    """
+
+
+def selection_threshold(manifest_path: Path) -> int | None:
+    """The threshold a selection run recorded, or None if no manifest exists.
+
+    A manifest that exists and cannot be read is not the same as no manifest,
+    and treating it as absent would let a corrupt file switch the check off.
+    """
+    if not manifest_path.exists():
+        return None
+    try:
+        doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ThresholdMismatch(
+            f"{manifest_path.name} exists but cannot be read ({type(exc).__name__}); "
+            "refusing to guess the threshold it recorded") from exc
+    value = doc.get("min_bucket_size") if isinstance(doc, dict) else None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ThresholdMismatch(
+            f"{manifest_path.name} records min_bucket_size={value!r}; "
+            "expected a positive integer")
+    return value
+
+
+def resolve_min_bucket(
+    requested: int | None,
+    selected: int | None,
+    override_reason: str | None = None,
+) -> tuple[int, dict]:
+    """Return the threshold for this stage and the record of where it came from.
+
+    `requested` is what the command line asked for, `selected` what the
+    selection manifest recorded. They must agree. A stage may still run at a
+    different value, in either direction, if the reason is written into the
+    output: the acceptance test of T19 asks for divergence to be deliberate,
+    not impossible.
+    """
+    if requested is not None and requested < 1:
+        raise ThresholdMismatch(f"--min-bucket must be at least 1, got {requested}")
+    reason = (override_reason or "").strip() or None
+    if reason is not None and len(reason) > _OVERRIDE_REASON_MAX:
+        raise ThresholdMismatch(
+            f"override reason is {len(reason)} characters; at most "
+            f"{_OVERRIDE_REASON_MAX}, it is a sentence, not a memo")
+
+    def record(value: int, source: str) -> tuple[int, dict]:
+        return value, {
+            "min_bucket_size": value,
+            "min_bucket_counts": MIN_BUCKET_COUNTS,
+            "threshold_source": source,
+            "selection_min_bucket": selected,
+            "override_reason": reason if source == "override" else None,
+        }
+
+    if selected is None:
+        if reason is not None:
+            raise ThresholdMismatch(
+                "an override reason was given but there is no selection manifest "
+                "to override")
+        if requested is None:
+            return record(DEFAULT_MIN_BUCKET, "default")
+        return record(requested, "argument")
+    if requested is None or requested == selected:
+        if reason is not None:
+            raise ThresholdMismatch(
+                f"an override reason was given but the threshold matches the "
+                f"selection manifest ({selected})")
+        return record(selected, "selection_manifest")
+    if reason is None:
+        raise ThresholdMismatch(
+            f"--min-bucket {requested} differs from the {selected} the selection "
+            "manifest recorded. Pass the same value, or record why with "
+            "--min-bucket-override-reason")
+    return record(requested, "override")
+
+
+def first_party_threshold() -> tuple[int, dict]:
+    """The record for a first-party estate, where no threshold protects anyone.
+
+    One, not zero: a sector in which no certificate parsed has nothing to
+    describe and is listed as suppressed rather than emitted as zeros.
+    """
+    return 1, {
+        "min_bucket_size": 1,
+        "min_bucket_counts": MIN_BUCKET_COUNTS,
+        "threshold_source": "first_party_estate",
+        "selection_min_bucket": None,
+        "override_reason": None,
+    }
 
 
 CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)

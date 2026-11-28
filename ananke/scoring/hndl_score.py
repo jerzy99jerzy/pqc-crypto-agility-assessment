@@ -37,6 +37,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 from ananke.collectors.disclosure import (  # noqa: E402
+    ThresholdMismatch,
     assert_bucket_sizes,
     assert_no_host_identifiers,
 )
@@ -245,11 +246,21 @@ def score_subject(subject: dict, cfg: dict, today: dt.date | None = None) -> dic
     }
 
 
-def score_from_store(cfg: dict, min_bucket: int) -> dict:
-    """Score the raw CT store and emit sector-level distributions only."""
+def score_from_store(cfg: dict, min_bucket: int | None = None,
+                     override_reason: str | None = None) -> dict:
+    """Score the raw CT store and emit sector-level distributions only.
+
+    The threshold is resolved exactly as aggregation resolves it, from the
+    same store and the same selection manifest, so one run cannot publish a
+    sector in the aggregate and suppress it in the scores.
+    """
+    from ananke.collectors.passive_cert import resolve_threshold
     store = HostStore(RAW_DIR)
+    records = list(store.iter_records())
+    _first_party, min_bucket, threshold_policy = resolve_threshold(
+        records, min_bucket, override_reason, AGG_DIR / "selection_manifest.json")
     per_sector: dict[str, list[dict]] = {}
-    for rec in store.iter_records():
+    for rec in records:
         certs = [c for c in rec.get("certificates", []) if not c.get("parse_error")]
         if not certs:
             continue
@@ -291,7 +302,7 @@ def score_from_store(cfg: dict, min_bucket: int) -> dict:
             "weights": dict(cfg["weights"]),
         },
         "config_issues": validate_config(cfg),
-        "disclosure_policy": {"granularity": "sector", "min_bucket_size": min_bucket,
+        "disclosure_policy": {"granularity": "sector", **threshold_policy,
                               "suppressed_sectors": sorted(suppressed)},
         "sectors": sectors,
     }
@@ -307,7 +318,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--explain", help="score a single JSON subject and print the breakdown")
     p.add_argument("--validate-config", action="store_true",
                    help="report saturation, floors and weight problems, then exit")
-    p.add_argument("--min-bucket", type=int, default=5)
+    p.add_argument("--min-bucket", type=int, default=None,
+                   help="minimum hosts with a certificate per sector; default: the "
+                        "value the selection manifest recorded, else 5")
+    p.add_argument("--min-bucket-override-reason", default=None,
+                   help="score at a --min-bucket other than the selection manifest's, "
+                        "and record this reason in the output")
     p.add_argument("--out", type=Path, default=AGG_DIR / "hndl_sector_scores.json")
     args = p.parse_args(argv)
 
@@ -332,7 +348,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.from_store:
-        payload = score_from_store(cfg, args.min_bucket)
+        try:
+            payload = score_from_store(cfg, args.min_bucket,
+                                       args.min_bucket_override_reason)
+        except ThresholdMismatch as exc:
+            log.error("%s", exc)
+            return 2
         write_json_atomic(args.out, payload)
         print(json.dumps(payload, indent=2))
         log.info("written: %s", args.out)

@@ -120,14 +120,59 @@ def section_selection(manifest: dict | None) -> str:
     return "\n".join(lines)
 
 
+_THRESHOLD_SOURCE = {
+    "selection_manifest": "the value the selection manifest recorded",
+    "first_party_estate": "a first-party estate, where suppression protects nobody",
+    "argument": "set on the command line, no selection manifest present",
+    "default": "the default, no selection manifest present",
+}
+
+
+def threshold_sentence(policy: dict) -> str:
+    """One sentence naming the threshold, what it counts, and where it came from.
+
+    An aggregate written before 0.15.5 carries no `min_bucket_counts`; those
+    counted hosts observed, and the sentence says so rather than implying the
+    newer rule.
+    """
+    counts = ("hosts with a certificate"
+              if policy.get("min_bucket_counts") == "hosts_with_certificate"
+              else "hosts observed")
+    source = policy.get("threshold_source")
+    if source == "override":
+        origin = (f"an override of the selection manifest's "
+                  f"{policy.get('selection_min_bucket')}, reason recorded: "
+                  f"{policy.get('override_reason')}")
+    else:
+        origin = _THRESHOLD_SOURCE.get(str(source), "source not recorded")
+    suppressed = ", ".join(policy.get("suppressed_sectors") or []) or "none"
+    return (f"Disclosure policy: {policy.get('granularity')} granularity, minimum "
+            f"bucket {policy.get('min_bucket_size')} counted on {counts}, from "
+            f"{origin}. Suppressed: {suppressed}.")
+
+
 def section_measured(sectors: dict | None) -> str:
     if not sectors:
         return "## 2. Measured certificate dimensions\n\nNo passive aggregate present.\n"
+    policy = sectors.get("disclosure_policy", {})
     lines = [
         "## 2. Measured certificate dimensions `[measured]`",
         "",
         f"Modality: {sectors.get('modality')}. Generated {sectors.get('generated_at')}.",
         "",
+    ]
+    if not sectors.get("sectors"):
+        lines += [
+            "No sector cleared the minimum bucket, so nothing is published at "
+            "sector level.",
+            "",
+            threshold_sentence(policy),
+            "",
+            f"_{sectors.get('caveat', '')}_",
+            "",
+        ]
+        return "\n".join(lines)
+    lines += [
         "| Sector | Hosts | With cert | Quantum-vulnerable key | Valid beyond 2030 | PQC indicators |",
         "|---|---:|---:|---:|---:|---:|",
     ]
@@ -141,12 +186,9 @@ def section_measured(sectors: dict | None) -> str:
             f"| {sector} | {agg['hosts_observed']} | {n} | {vuln} ({_pct(vuln, n)}) "
             f"| {beyond} ({_pct(beyond, n)}) | {agg['pqc_indicators_observed']} |"
         )
-    policy = sectors.get("disclosure_policy", {})
     lines += [
         "",
-        f"Disclosure policy: {policy.get('granularity')} granularity, minimum bucket "
-        f"{policy.get('min_bucket_size')}, suppressed: "
-        f"{', '.join(policy.get('suppressed_sectors') or []) or 'none'}.",
+        threshold_sentence(policy),
         "",
         "Key algorithm distribution:",
         "",

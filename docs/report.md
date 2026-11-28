@@ -1,6 +1,6 @@
 # PQC Crypto-Agility Assessment: Report
 
-Generated 2026-11-15 from committed aggregates. Host-level data was not read for this report.
+Generated 2026-11-28 from committed aggregates. Host-level data was not read for this report.
 
 ## 0. Provenance legend
 
@@ -43,17 +43,11 @@ Classification ruleset `classification.yaml`, SHA-256 `a230c20c96b331cd...`. Unc
 
 ## 2. Measured certificate dimensions `[measured]`
 
-Modality: A_passive_public_ct. Generated 2026-08-06T01:51:44.258452+00:00.
+Modality: A_passive_public_ct. Generated 2026-11-28T23:40:29.994634+00:00.
 
-| Sector | Hosts | With cert | Quantum-vulnerable key | Valid beyond 2030 | PQC indicators |
-|---|---:|---:|---:|---:|---:|
-| education | 12 | 3 | 3 (100%) | 0 (0%) | 0 |
+No sector cleared the minimum bucket, so nothing is published at sector level.
 
-Disclosure policy: sector granularity, minimum bucket 1, suppressed: none.
-
-Key algorithm distribution:
-
-- **education**: RSA-2048: 2, RSA-4096: 1
+Disclosure policy: sector granularity, minimum bucket 5 counted on hosts with a certificate, from the value the selection manifest recorded. Suppressed: education.
 
 _Certificate dimensions describe the served leaf certificate only. They say nothing about the negotiated TLS key exchange, and therefore nothing about PQC readiness of the key agreement. See README section 'What this assessment will not tell you'._
 
