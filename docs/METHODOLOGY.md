@@ -244,8 +244,8 @@ so publishing one undoes the sector aggregation. The cost showed up
 immediately: the selection manifest's file hash had to be renamed from `sha256`
 to `file_sha256` to pass. A blunt guard whose false positives cost a rename is
 preferable to a precise one whose false negatives cost the premise of the
-project. The guard catches fingerprints by field name only; a fingerprint value
-under another key passes (T25).
+project. Since 0.15.6 the guard also catches fingerprints by value, in any
+position, with the manifest's two file hashes exempt at their exact paths.
 
 The filename exemption deliberately excludes `.sh`, `.py`, `.md`, `.ai`, `.io`,
 `.cd` and `.tv`, all of which are live ccTLDs. Allowing them would create a
@@ -426,7 +426,7 @@ structural walk inspected `str` only. A subject encoded in a form
 code reviews and an adversarial fixture suite had not found it. The same sprint
 closed IPv6 literals, which passed both guards (T14).
 
-### 9.7 Releases 0.14.0 to 0.15.5: the repository's description of itself
+### 9.7 Releases 0.14.0 to 0.15.6: the repository's description of itself
 
 | Release | Defect | Why it survived |
 |---|---|---|
@@ -439,6 +439,7 @@ closed IPv6 literals, which passed both guards (T14).
 | 0.15.3 | three documents stated the label set differently; both architecture diagrams were unchanged since 0.6.0 and 0.10.1 and drew the scorer reading the aggregate; the threat model listed two closed holes as open; the README said the guard rejects fingerprints, which it does by key only | the checks covered the limitations section and the map, and nothing else a document says about the tree |
 | 0.15.4 | the disclosure lint scanned a hand-written list of documents that left five tracked ones out; two prose allowlist entries were never used, and one could not have matched the badge it was for | the list was written once and never derived, and nothing checked an allowlist entry against use |
 | 0.15.5 | the threshold counted hosts observed while every label described hosts with a certificate, so 3 hosts were published under a minimum of 5; the scorer suppressed the sector the aggregate published | three stages, three arguments, two counted populations, and no test over the committed aggregate |
+| 0.15.6 | the structural guard caught a certificate fingerprint under the `sha256` key only and passed the same value under any other key or inside a string | the rule was written against the field the parser emits, and nothing tested the value in another position |
 
 ### 9.8 Found by probing for this revision (2026-11-15)
 
@@ -446,7 +447,8 @@ closed IPv6 literals, which passed both guards (T14).
   on its `host` key, so committing one under `data/aggregates/`, which is T1's
   acceptance test, would turn `lint-disclosure` red.
 - The structural guard catches a certificate fingerprint under the `sha256`
-  key and passes the same value under any other key or inside a string (T25).
+  key and passes the same value under any other key or inside a string (T25,
+  closed in 0.15.6).
 - `README.md` and `docs/ARCHITECTURE.md` drew the scorer reading the sector
   aggregate. It reads the raw store.
 

@@ -12,8 +12,9 @@ the allowlist gate in `ananke/active/handshake_demo.py`, the second on
 it over committed files. Five defects have been found and fixed in the
 disclosure module, in sprints 6, 8 and 14, and one in the lint, which until
 0.15.4 never scanned five tracked documents. Each is recorded in `CHANGELOG.md`
-and `docs/METHODOLOGY.md`. A seventh is open: fingerprints are caught by field
-name only (T25). All seven were found by the project's own reviews and probes.
+and `docs/METHODOLOGY.md`. A seventh, fingerprints caught by field name only, was
+closed in 0.15.6 (T25). All seven were found by the project's own reviews and
+probes.
 A reviewer who is not the author is the control this project lacks, and this
 file is where such a report goes.
 

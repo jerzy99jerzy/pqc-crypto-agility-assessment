@@ -242,9 +242,9 @@ exception (section 8). The guard has two checks:
 - **Structural.** A recursive walk rejects keys known to carry host identity
   (`host`, `subject_cn`, `san_dns`, `sha256`, `serial_number`, device columns
   from endpoint exports, and so on) and rejects values that look like
-  hostnames, IPv4 literals or IPv6 literals. Byte strings are decoded and walked
-  like strings, because `cryptography` returns bytes for a name attribute it
-  declines to decode.
+  hostnames, IPv4 literals, IPv6 literals or SHA-256 fingerprints. Byte strings
+  are decoded and walked like strings, because `cryptography` returns bytes for
+  a name attribute it declines to decode.
 - **Statistical.** Bucket sizes are re-checked against the declared minimum at
   write time, independently of the aggregation logic that produced them.
 
@@ -259,9 +259,16 @@ enough to catch every valid form also catches clock times and MAC addresses,
 while validation is exact by construction: `12:34:56` is rejected because it is
 not an address. `::` and `::1` are exempt because they identify nobody.
 
-Certificate fingerprints are host identifiers, and the guard currently catches
-them by field name (`sha256`) only. A 64-character hex value under another key,
-or inside a free-text string, passes. Value detection is T25.
+Certificate fingerprints are host identifiers. Until 0.15.6 the guard caught
+them by field name (`sha256`) only, and a 64-character hex value under another
+key, or inside a free-text string, passed. Both spellings tools print are now
+matched by value, 64 hex digits and 32 colon-separated pairs, with lookarounds
+so a longer hex run such as a SHA-512 does not match on a shifted window. Other
+lengths pass: a git commit and a SHA-1 are 40 digits, and neither identifies a
+collected certificate. The selection manifest's `source.file_sha256` and
+`classification.rules_sha256` are exempt by exact path, never by key name, so a
+value under a key that merely ends in `_sha256` still fails. The prose scan and
+the HTML report's embedded-data scan report the same pattern.
 
 **The prose scan** runs over every tracked markdown file, minus hosts declared
 as `self` or `reference` in the allowlist, since naming a positive control is

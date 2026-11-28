@@ -36,15 +36,6 @@ Finished items move to the list at the end with the release they landed in.
   across all orderings of the colliding rules, and the report prints it next to
   the count.
 
-### T25 Catch certificate fingerprints by value
-- Status: `ready`
-- The structural guard rejects a fingerprint under the `sha256` key and passes
-  the same value under any other key or inside a string (probed 2026-11-15). A
-  fingerprint resolves to a host through CT.
-- Acceptance test: a 64-character hex string and its colon-separated form are
-  rejected in any value position; hex strings of other lengths, version strings
-  and `file_sha256` of the ranking file in the selection manifest still pass.
-
 ### T7 Replace classification heuristics with authoritative registers
 - Status: `ready` (data sourcing)
 - The `contains:` keyword rules in `config/classification.yaml` are crude by
@@ -206,6 +197,8 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Certificate fingerprints rejected by value in any position, in the structural
+  guard, the prose scan and the HTML report's embedded data (T25, 0.15.6)
 - One suppression threshold per run: selection records it, aggregation and
   scoring read it and fail on a different value without a recorded reason,
   counted on hosts with a certificate; committed aggregate re-derived (T19,

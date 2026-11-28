@@ -377,7 +377,7 @@ position that is an argument rather than a check is marked as such.
   `assert_no_host_identifiers` rejects, in anything committed under
   `data/aggregates/`, the fields that carry host identity by name (`host`,
   `subject_cn`, `san_dns`, `sha256`, `serial_number` and others),
-  hostname-shaped strings, and IPv4 and IPv6 literals.
+  hostname-shaped strings, IPv4 and IPv6 literals, and SHA-256 fingerprints.
 - Host-level raw data stays in `data/raw/`, which is git-ignored. Only sector
   aggregates are committed.
 - Target lists are not committed. `config/targets.yaml` is git-ignored, and
@@ -385,8 +385,10 @@ position that is an argument rather than a check is marked as such.
 
 Certificate SHA-256 fingerprints are treated as host identifiers: a fingerprint
 resolves back to a domain through the same public CT logs the data came from.
-The guard rejects them by field name. A fingerprint carried under another key,
-or inside a free-text string, is not yet caught by value (T25).
+The guard rejects them by field name and, since 0.15.6, by value: 64 hex digits
+or 32 colon-separated pairs, under any key or inside a string. The two hashes
+the selection manifest carries by design, of the ranking file and of the
+classification ruleset, are admitted at their exact paths only.
 
 ## Layout
 

@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.15.6] - 2026-11-29
+
+Certificate fingerprints are caught by value, closing T25. No aggregate, score
+or report text changed.
+
+### Security
+- **The structural guard caught a fingerprint only under the `sha256` key.**
+  The same 64 hex digits under any other key, or inside a free-text string,
+  passed (probed 2026-11-15), and a fingerprint resolves to its host through
+  the CT logs the data came from. The guard now rejects 64 hex digits and 32
+  colon-separated pairs in any value position. Lookarounds keep a SHA-512 from
+  matching on a 64-digit window; a git commit or a SHA-1, at 40 digits, passes.
+  The selection manifest's ranking-file and ruleset hashes are admitted at their
+  exact paths only, so a value under a key that merely ends in `_sha256` fails.
+- The prose scan and the HTML report's embedded-data scan report the same
+  pattern. No tracked document carries one.
+
+### Verified
+- Six cases in `tests/test_sprint15.py` fail against v0.15.5 and pass here; the
+  five negative controls pass on both. `make verify`: 312 passed, coverage
+  80.94%.
+
 ## [0.15.5] - 2026-11-29
 
 One suppression threshold per run, counted on the hosts every label in a bucket
