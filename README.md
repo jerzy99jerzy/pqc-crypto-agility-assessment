@@ -367,12 +367,12 @@ position that is an argument rather than a check is marked as such.
 - Position, not a check: a single handshake to a documented reference
   implementation is not reconnaissance. It is the connection a browser makes,
   made once and written down.
-- Aggregation by sector with a minimum bucket size, re-checked at write time by
-  `assert_bucket_sizes`. Sectors below the threshold are dropped, not reported
-  with n=1. Only a source can relax the threshold, and only for a first-party
-  estate. The threshold is a command-line argument on both `pqc-select` and
-  `pqc-collect`, and nothing reconciles the two yet: the 2026-08-06 field run
-  aggregated at 1 against a manifest recorded at 5 (T19).
+- Aggregation by sector with a minimum bucket size, counted on the hosts with a
+  parsed certificate and re-checked at write time by `assert_bucket_sizes`.
+  Sectors below the threshold are dropped, not reported with n=1. Only a source
+  can relax the threshold, and only for a first-party estate. Selection records
+  the threshold in its manifest; aggregation and scoring read it there and fail
+  on a different value unless the reason is written into their output.
 - No organisation is named next to a vulnerability finding.
   `assert_no_host_identifiers` rejects, in anything committed under
   `data/aggregates/`, the fields that carry host identity by name (`host`,
@@ -457,7 +457,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint12.py      #   cross-check asymmetry, SPL discipline
 │   ├── test_sprint13.py      #   at-rest keys, two clocks
 │   ├── test_sprint14.py      #   IPv6 and byte-string guard bypasses
-│   ├── test_sprint15.py      #   layout exemption, report drift, version, citations, prose lint
+│   ├── test_sprint15.py      #   layout exemption, report drift, citations, prose lint, threshold
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
@@ -571,11 +571,12 @@ log, because a run whose failures were not captured cannot be described later
 pqc-collect --aggregate-only
 ```
 
-This produces `data/aggregates/sectors.json` (`make aggregate`). Sectors with
-fewer hosts than `--min-bucket` (default 5) are dropped, not reported with n=1,
-and the write is refused outright if a host identifier would leak into the
-aggregate. Pass the same `--min-bucket` you gave `pqc-select`: nothing checks
-yet that the two agree (T19).
+This produces `data/aggregates/sectors.json` (`make aggregate`). A sector in
+which fewer hosts have a parsed certificate than the threshold the selection
+manifest recorded (default 5) is dropped, not reported with n=1, and the write
+is refused outright if a host identifier would leak into the aggregate. A
+different `--min-bucket` here fails with exit 2, unless
+`--min-bucket-override-reason` gives the reason, which the aggregate records.
 
 ### Stage 3: HNDL scoring
 
@@ -688,14 +689,13 @@ is in [`TODO.md`](./TODO.md). What *finished* means per audience is in
 
 Gaps that affect the numbers today `[measured]`:
 
-- Nothing reconciles the suppression threshold between selection and
-  aggregation (T19).
 - The aggregate cannot tell a host with no certificate in CT from a host the
   run never reached (T20).
 - Sector classification is keyword-based, so rule order is a free parameter
   that moves published counts (T7, T21).
 - No handshake record is committed and no `self` host is declared (T1, T2).
-- One real collection exists, partial: one sector of nine
+- One real collection exists, partial: one sector of nine, and that sector is
+  below the minimum bucket, so the committed aggregate publishes no sector
   ([`docs/FIELD-RUN.md`](./docs/FIELD-RUN.md)).
 
 ## On the name

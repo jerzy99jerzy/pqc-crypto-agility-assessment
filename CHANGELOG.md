@@ -3,6 +3,56 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.15.5] - 2026-11-29
+
+One suppression threshold per run, counted on the hosts every label in a bucket
+describes. The committed aggregate is re-derived under it and now publishes no
+sector (T19).
+
+### Security
+- **The threshold counted hosts that no label described.** Aggregation checked
+  `hosts_observed`, while every labelled counter in a bucket describes the hosts
+  with a parsed certificate. The committed 2026-08-06 education bucket cleared a
+  minimum of 5 at 12 hosts observed and published key algorithms, issuers and
+  the decision layer for 3. The minimum is now counted on
+  `hosts_with_certificate`, in aggregation and in scoring.
+- **Three commands took the threshold separately and nothing compared them.**
+  `pqc-select`, `pqc-collect` and `pqc-score` each had `--min-bucket` with a
+  default of 5, and the field run selected at 5 and aggregated at 1. Selection
+  still records the value in its manifest; aggregation and scoring now read it
+  there, and a different value on their command line exits 2 unless
+  `--min-bucket-override-reason` gives a reason, which the output records and
+  the guard scans like any other value. A manifest that exists and cannot be
+  read fails closed instead of counting as absent.
+
+### Fixed
+- **The scorer suppressed the sector the aggregate published.** From the same
+  store, aggregation counted 12 hosts observed against its argument and the
+  scorer counted 3 hosts with a certificate against its own default. Both now
+  resolve the threshold through one function, from the same store and the same
+  manifest.
+- **The scorer suppressed a first-party estate smaller than 5.** Aggregation
+  relaxed the threshold for an operator's own estate since 0.9.0 and the scorer
+  never did, so a two-host engagement got an aggregate and no scores. A store
+  of mixed modalities now refuses to be scored as well as aggregated.
+
+### Changed
+- `data/aggregates/sectors.json` re-derived from the committed 2026-08-06
+  aggregate, not from the raw store: suppression only removes sectors, and the
+  decision depends on `hosts_with_certificate`, which the old file carries.
+  Education (3 hosts with a certificate) is listed as suppressed; only
+  `generated_at` would differ from an aggregation re-run over the same store.
+  `docs/report.md` regenerated.
+- The disclosure policy in the aggregate and in the scores gains
+  `min_bucket_counts`, `threshold_source`, `selection_min_bucket` and
+  `override_reason`. The report prints them in one sentence, and says so when no
+  sector cleared the minimum instead of drawing an empty table.
+
+### Verified
+- Eight behavioural probes of the new rule fail against v0.15.4 and pass here,
+  among them the committed aggregate itself, which held a minimum of 1 against
+  a manifest at 5. `make verify`: 301 passed, coverage 80.82%.
+
 ## [0.15.4] - 2026-11-16
 
 The writing rules a machine can check now run in `make verify`, and the

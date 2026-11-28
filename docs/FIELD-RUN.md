@@ -24,12 +24,12 @@ including the cadence proposal in `ROTATION-CADENCE.md`. A run intended to feed
 both must widen `--leaves` and stop excluding expired entries, and must say so
 here before it starts.
 
-**Suppression threshold.** `pqc-select --min-bucket` and `pqc-collect
---min-bucket` are separate arguments with the same default. Nothing reconciles
-them (T19). A selection run at 5 followed by an aggregation run at 1 produces a
-manifest and an aggregate that disagree about the disclosure policy, and the
-report prints both without comment. Pass the same value to both, or record the
-divergence deliberately.
+**Suppression threshold.** Set it once, at selection. `pqc-select
+--min-bucket` writes it into the manifest, and aggregation and scoring read it
+from there. Since 0.15.5 a different `--min-bucket` on `pqc-collect` or
+`pqc-score` fails with exit 2 unless `--min-bucket-override-reason` records why,
+and the reason is written into the output. The threshold is counted on hosts
+with a parsed certificate.
 
 **Modality.** One store holds one modality. `MixedModalityError` enforces this,
 but the cheaper control is not to point a first-party collection at a store that
@@ -51,7 +51,7 @@ export MIN_BUCKET="5"
 mkdir -p "runs/$RUN_ID"
 pqc-select --ranking "$RANKING" --suffix .pl --top "$TOP" --min-bucket "$MIN_BUCKET" 2>&1 | tee "runs/$RUN_ID/select.log"
 pqc-collect --targets config/targets.yaml -v 2>&1 | tee "runs/$RUN_ID/collect.log"
-pqc-collect --aggregate-only --min-bucket "$MIN_BUCKET" 2>&1 | tee "runs/$RUN_ID/aggregate.log"
+pqc-collect --aggregate-only 2>&1 | tee "runs/$RUN_ID/aggregate.log"
 pqc-report --format md --out docs/report.md
 ```
 
@@ -97,9 +97,19 @@ numbers. There is no sensitivity analysis for it. The collisions being counted
 rather than resolved silently is what makes this visible at all.
 
 **Suppression threshold disagreement.** The manifest records `min_bucket_size: 5`
-and the aggregate records 1. Education at 12 hosts clears either, and nothing was
-actually suppressed, so no disclosure occurred. The defect is that the two could
-disagree without anything noticing.
+and the aggregate records 1. Education at 12 hosts observed clears either,
+nothing was suppressed, and every label in the bucket described the 3 hosts with
+a certificate. The defect is that the two could disagree without anything
+noticing, and that the check counted hosts no label describes.
+
+**Re-derived in 0.15.5.** Under the reconciled rule, education is below the
+minimum: 3 hosts with a certificate against 5. The committed aggregate was
+re-derived from the committed 2026-08-06 aggregate, not from the raw store:
+suppression only removes sectors, and whether a sector is removed depends on
+`hosts_with_certificate`, which the old file carries. It now publishes no
+sector, records the threshold it applied and where it came from, and lists
+education as suppressed. Only `generated_at` would differ from an aggregation
+re-run over the same store.
 
 **Disclosure guard.** No `DisclosureViolation` raised. `lint-disclosure` reports
 0 violations across committed artefacts including the regenerated report.
@@ -121,14 +131,12 @@ sector data, because a code fix does not clean what history already holds.
 - 2026-08-06: education, 12 hosts observed, minimum recorded as 1 against a
   manifest recorded at 5.
 
-No emitted sector bucket in either version held fewer than 5 hosts. The open
-question is the one T19 carries: the threshold is checked against hosts
-observed, and the education figure for quantum-vulnerable keys describes the 3
-hosts with a certificate.
+No emitted sector bucket in either version held fewer than 5 hosts observed.
+The education bucket held 3 hosts with a certificate, which is what its labels
+described, and 0.15.5 counts the threshold on that number.
 
 ## 5. Open items this run produced
 
-Tracked in `TODO.md`: reconcile the threshold (T19), distinguish no certificate
-from not collected (T20), rule-order sensitivity (T21), complete the
+Tracked in `TODO.md`: distinguish no certificate from not collected (T20), rule-order sensitivity (T21), complete the
 collection across the remaining eight sectors under `tee` (T23), and
 characterise crt.sh failure modes from a captured log (T24).

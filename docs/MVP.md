@@ -75,7 +75,7 @@ number was reached.
       selection manifest to sector aggregates, with the raw store retained
       locally and only aggregates committed. A partial run exists (2026-08-06,
       one sector of nine, `docs/FIELD-RUN.md`); completing it is T23, after
-      T19 and T20.
+      T20.
 - [~] `docs/report.md` generated from that run and readable by a non-technical
       risk owner without a walkthrough. The decision layer and the HTML
       rendering exist (sprint 11); a real target set does not yet.

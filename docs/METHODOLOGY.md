@@ -87,9 +87,11 @@ Method `[assumption]`:
 3. Classify into sectors using `config/classification.yaml`, matching exact,
    then contains, then suffix, with an `exclude` list per sector. First match
    wins and the winning rule is recorded.
-4. Enforce a minimum bucket size at aggregation. Sectors below it are dropped,
-   not reported with n=2. The value is passed to selection and to aggregation
-   separately, and nothing compares the two yet (T19).
+4. Enforce a minimum bucket size at aggregation and scoring, counted on the
+   hosts with a parsed certificate, which are the hosts every label in a bucket
+   describes. Sectors below it are dropped, not reported with n=2. Selection
+   records the value in the manifest, and the later stages read it there; a
+   different value fails unless the reason is recorded in the output.
 
 Rule collisions are counted, not resolved silently. A domain matched by rules
 from more than one sector is recorded in the manifest along with the colliding
@@ -424,7 +426,7 @@ structural walk inspected `str` only. A subject encoded in a form
 code reviews and an adversarial fixture suite had not found it. The same sprint
 closed IPv6 literals, which passed both guards (T14).
 
-### 9.7 Releases 0.14.0 to 0.15.4: the repository's description of itself
+### 9.7 Releases 0.14.0 to 0.15.5: the repository's description of itself
 
 | Release | Defect | Why it survived |
 |---|---|---|
@@ -432,10 +434,11 @@ closed IPv6 literals, which passed both guards (T14).
 | 0.14.1 | the README repository map drew the pre-namespace tree for four sprints | nothing compared the map with the tree |
 | 0.14.2 | `make lint` could not fail: `A && B \|\| C` returns C's status | absence read as success, in the target meant to prevent it |
 | 0.14.3, 0.15.1 | the layout check's exemptions were enumerated, then derived in one direction only | the derived fix was applied to half the problem, twice |
-| 0.15.0, 0.15.1 | the selection manifest recorded a minimum bucket of 5, the aggregate 1, and the changelog misstated what was committed | two invocations, nothing reconciling them (T19) |
+| 0.15.0, 0.15.1 | the selection manifest recorded a minimum bucket of 5, the aggregate 1, and the changelog misstated what was committed | two invocations, nothing reconciling them (T19, closed in 0.15.5) |
 | 0.15.2 | the generated report printed the at-rest claim 0.13.0 had retracted; the builder's docstring denied its own raw-store read; `ananke.__version__` said 0.10.0 | the checks covered the README, not the text other code emits |
 | 0.15.3 | three documents stated the label set differently; both architecture diagrams were unchanged since 0.6.0 and 0.10.1 and drew the scorer reading the aggregate; the threat model listed two closed holes as open; the README said the guard rejects fingerprints, which it does by key only | the checks covered the limitations section and the map, and nothing else a document says about the tree |
 | 0.15.4 | the disclosure lint scanned a hand-written list of documents that left five tracked ones out; two prose allowlist entries were never used, and one could not have matched the badge it was for | the list was written once and never derived, and nothing checked an allowlist entry against use |
+| 0.15.5 | the threshold counted hosts observed while every label described hosts with a certificate, so 3 hosts were published under a minimum of 5; the scorer suppressed the sector the aggregate published | three stages, three arguments, two counted populations, and no test over the committed aggregate |
 
 ### 9.8 Found by probing for this revision (2026-11-15)
 
