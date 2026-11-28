@@ -12,8 +12,10 @@ Pipeline:
       -> data/raw/certs/<host>.json      (git-ignored, host-level)
       -> data/aggregates/sectors.json    (committed, sector-level only)
 
-Disclosure rule enforced in code: a sector bucket is emitted only if it holds
-at least --min-bucket hosts. No host name ever leaves the raw store.
+Disclosure rule enforced in code: a sector bucket is emitted only if at least
+the minimum number of its hosts have a parsed certificate. The minimum is the
+one the selection manifest recorded, unless an override is given with a
+reason. No host name ever leaves the raw store.
 
 Usage:
     python -m collectors.passive_cert --targets config/targets.yaml
@@ -37,8 +39,12 @@ try:  # allow both `python -m collectors.passive_cert` and direct execution
     from ananke.collectors.disclosure import (
         HOSTNAME_RE,
         DisclosureViolation,
+        ThresholdMismatch,
         assert_bucket_sizes,
         assert_no_host_identifiers,
+        first_party_threshold,
+        resolve_min_bucket,
+        selection_threshold,
     )
     from ananke.collectors.sources import CertificateSource, CrtShSource, LocalPemSource
     from ananke.collectors.store import HostStore, write_json_atomic
@@ -47,9 +53,14 @@ except ImportError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from ananke.collectors.crtsh import CrtShClient, RateLimiter
     from ananke.collectors.disclosure import (
+        HOSTNAME_RE,
         DisclosureViolation,
+        ThresholdMismatch,
         assert_bucket_sizes,
         assert_no_host_identifiers,
+        first_party_threshold,
+        resolve_min_bucket,
+        selection_threshold,
     )
     from ananke.collectors.sources import CertificateSource, CrtShSource, LocalPemSource
     from ananke.collectors.store import HostStore, write_json_atomic
@@ -142,22 +153,47 @@ def _regime(records: list[dict]) -> tuple[str, str, bool]:
     return _REGIMES.get(tag, (tag, "measured", False))
 
 
-def aggregate(min_bucket: int, milestone: dt.date | None = None) -> Path:
-    """Collapse the host-level raw store into sector-level counts.
+def resolve_threshold(records: list[dict], min_bucket: int | None,
+                      override_reason: str | None,
+                      manifest_path: Path | None = None) -> tuple[bool, int, dict]:
+    """Return (first_party, threshold, policy record) for one store.
 
-    Nothing host-identifying survives this function. Buckets smaller than
-    min_bucket are dropped entirely rather than reported with n=1.
+    Shared by aggregation and scoring, so the two stages of one run cannot
+    suppress different sectors. Until 0.15.5 they could: aggregation counted
+    `hosts_observed` against its own argument, the scorer counted hosts with a
+    certificate against its own default, and a sector of 12 hosts with 3
+    certificates was published by the first and suppressed by the second.
     """
-    milestone = milestone or load_milestone()
-    store = HostStore(RAW_DIR)
-    records = list(store.iter_records())
-    modality, provenance, first_party = _regime(records)
+    _modality, _provenance, first_party = _regime(records)
     # Minimum bucket size protects third parties from being identified through
     # a sector of one. A first-party estate has nobody to protect from the
     # report's own commissioner, and suppression there would delete the
     # deliverable rather than protect anyone. Only a source may assert this;
     # there is deliberately no flag that turns it off for CT data.
-    effective_min = 1 if first_party else min_bucket
+    if first_party:
+        threshold, policy = first_party_threshold()
+        return True, threshold, policy
+    selected = selection_threshold(manifest_path or AGG_DIR / "selection_manifest.json")
+    threshold, policy = resolve_min_bucket(min_bucket, selected, override_reason)
+    return False, threshold, policy
+
+
+def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
+              override_reason: str | None = None,
+              manifest_path: Path | None = None) -> Path:
+    """Collapse the host-level raw store into sector-level counts.
+
+    Nothing host-identifying survives this function. A sector in which fewer
+    hosts than the threshold have a parsed certificate is dropped entirely
+    rather than reported with n=1. `min_bucket` None means the threshold the
+    selection manifest recorded, or the default when there is no manifest.
+    """
+    milestone = milestone or load_milestone()
+    store = HostStore(RAW_DIR)
+    records = list(store.iter_records())
+    modality, provenance, first_party = _regime(records)
+    _fp, effective_min, threshold_policy = resolve_threshold(
+        records, min_bucket, override_reason, manifest_path)
     per_sector: dict[str, dict] = defaultdict(
         lambda: {
             "hosts_observed": 0,
@@ -232,7 +268,7 @@ def aggregate(min_bucket: int, milestone: dt.date | None = None) -> Path:
 
     emitted, suppressed = {}, []
     for sector, agg in per_sector.items():
-        if agg["hosts_observed"] < effective_min:
+        if agg["hosts_with_certificate"] < effective_min:
             suppressed.append(sector)
             continue
         days = sorted(agg.pop("validity_days_all"))
@@ -257,7 +293,7 @@ def aggregate(min_bucket: int, milestone: dt.date | None = None) -> Path:
             # First-party status changes the suppression threshold, not the
             # granularity, and saying otherwise would misdescribe the artefact.
             "granularity": "sector",
-            "min_bucket_size": effective_min,
+            **threshold_policy,
             "first_party_estate": first_party,
             "suppressed_sectors": sorted(suppressed),
             "note": "host-level data stays in data/raw/ and is never committed",
@@ -281,10 +317,10 @@ def aggregate(min_bucket: int, milestone: dt.date | None = None) -> Path:
             validate_sector(name)
         except SectorLabelError as exc:
             raise DisclosureViolation(str(exc)) from exc
-    # `emitted` holds counters and ints side by side; hosts_observed is an int by
+    # `emitted` holds counters and ints side by side; the count is an int by
     # construction and the cast documents that rather than hiding a union.
     bucket_sizes: dict[str, int] = {
-        name: int(agg["hosts_observed"])  # type: ignore[arg-type]
+        name: int(agg["hosts_with_certificate"])  # type: ignore[arg-type]
         for name, agg in emitted.items()
     }
     assert_bucket_sizes(bucket_sizes, effective_min)
@@ -327,7 +363,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ttl", type=int, default=7 * 24 * 3600, help="store freshness in seconds")
     p.add_argument("--rate", type=float, default=2.0, help="min seconds between crt.sh calls")
     p.add_argument("--leaves", type=int, default=2, help="certificates parsed per host")
-    p.add_argument("--min-bucket", type=int, default=5, help="minimum hosts per emitted sector")
+    p.add_argument("--min-bucket", type=int, default=None,
+                   help="minimum hosts with a certificate per emitted sector; default: "
+                        "the value the selection manifest recorded, else 5")
+    p.add_argument("--min-bucket-override-reason", default=None,
+                   help="run at a --min-bucket other than the selection manifest's, "
+                        "and record this reason in the aggregate")
     p.add_argument("--milestone", type=dt.date.fromisoformat, default=None,
                    help="compliance milestone (YYYY-MM-DD); default from weights.yaml")
     p.add_argument("--force", action="store_true", help="ignore store freshness")
@@ -346,7 +387,12 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         collect(source, args.ttl, args.force)
 
-    out = aggregate(args.min_bucket, milestone=args.milestone)
+    try:
+        out = aggregate(args.min_bucket, milestone=args.milestone,
+                        override_reason=args.min_bucket_override_reason)
+    except ThresholdMismatch as exc:
+        log.error("%s", exc)
+        return 2
     log.info("sector aggregate written: %s", out)
     return 0
 
