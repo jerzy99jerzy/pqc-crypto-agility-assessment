@@ -30,6 +30,8 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from fnmatch import fnmatchcase
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,11 +69,101 @@ GENERATED = {"report.md", "report.html", "sectors.json",
              "key_inventory.json"}
 
 
+class GitignoreFallback:
+    """The part of gitignore semantics this repository's `.gitignore` uses.
+
+    Until 0.15.7 the check asked `git check-ignore` and nothing else, so on a
+    release tarball or a Docker `COPY` without `.git` every ignored path the map
+    draws (`data/raw/`) was reported as drift and `make verify` failed (T22).
+    When git does not know the tree, the same question is answered from the
+    file git would have read.
+
+    Covered: comments and blank lines, `!` negation with the last match
+    winning, a trailing `/` for directories only, a leading or inner `/`
+    anchoring the pattern to the root, `*`, `?` and `[...]` within one path
+    component, and `**` across components. A path under an ignored directory is
+    ignored, as in git, which cannot re-include it. Not covered, because this
+    repository has none: nested `.gitignore` files, `.git/info/exclude`, the
+    global excludes file, and escaped leading characters.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.rules: list[tuple[bool, bool, bool, list[str]]] = []
+        for raw in text.splitlines():
+            line = raw.rstrip()
+            if not line or line.startswith("#"):
+                continue
+            negate = line.startswith("!")
+            if negate:
+                line = line[1:]
+            dir_only = line.endswith("/")
+            body = line.rstrip("/")
+            anchored = body.startswith("/") or "/" in body
+            body = body.lstrip("/")
+            if body:
+                self.rules.append((negate, dir_only, anchored, body.split("/")))
+
+    @staticmethod
+    def _match(pattern: list[str], parts: list[str]) -> bool:
+        if not pattern:
+            return not parts
+        if pattern[0] == "**":
+            return any(GitignoreFallback._match(pattern[1:], parts[i:])
+                       for i in range(len(parts) + 1))
+        return bool(parts) and fnmatchcase(parts[0], pattern[0]) and \
+            GitignoreFallback._match(pattern[1:], parts[1:])
+
+    def _decide(self, parts: list[str], is_dir: bool) -> bool:
+        ignored = False
+        for negate, dir_only, anchored, pattern in self.rules:
+            if dir_only and not is_dir:
+                continue
+            if anchored:
+                hit = self._match(pattern, parts)
+            else:
+                hit = any(self._match(pattern, parts[k:]) for k in range(len(parts)))
+            if hit:
+                ignored = not negate
+        return ignored
+
+    def ignores(self, rel: str, is_dir: bool) -> bool:
+        parts = [p for p in rel.split("/") if p]
+        for depth in range(1, len(parts) + 1):
+            if self._decide(parts[:depth], is_dir if depth == len(parts) else True):
+                return True
+        return False
+
+
+def _fallback() -> GitignoreFallback | None:
+    """The matcher, or None when git knows the tree and should be asked."""
+    return _fallback_for(str(ROOT))
+
+
+@lru_cache(maxsize=8)
+def _fallback_for(root_str: str) -> GitignoreFallback | None:
+    # Keyed on the root, because tests point ROOT at a temporary tree.
+    root = Path(root_str)
+    try:
+        out = subprocess.run(["git", "-C", root_str, "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and Path(out.stdout.strip()).resolve() == root.resolve():
+            return None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    gitignore = root / ".gitignore"
+    if not gitignore.is_file():
+        # Neither git nor its input: fail closed, and every ignored path the
+        # map draws is reported rather than silently excused.
+        return GitignoreFallback("")
+    return GitignoreFallback(gitignore.read_text(encoding="utf-8"))
+
+
 def _git_ignores(name: str) -> bool:
     """True when git would ignore a path with this name anywhere in the tree.
 
-    Fails closed: if git is unavailable the answer is False, so a missing path
-    is reported rather than silently excused.
+    Asks git when git knows the tree, and reads `.gitignore` when it does not
+    (T22). Fails closed when neither is available: the answer is False, so a
+    missing path is reported rather than silently excused.
     """
     # Both forms of every candidate. A pattern written `data/raw/` matches a
     # directory, and once the directory is gone git cannot tell the path was
@@ -80,6 +172,9 @@ def _git_ignores(name: str) -> bool:
     candidates = []
     for prefix in ("", "data/", "docs/"):
         candidates += [f"{prefix}{name}", f"{prefix}{name}/"]
+    fallback = _fallback()
+    if fallback is not None:
+        return any(fallback.ignores(c, is_dir=c.endswith("/")) for c in candidates)
     for candidate in candidates:
         try:
             result = subprocess.run(
@@ -99,6 +194,9 @@ def _git_ignores_path(rel: Path) -> bool:
     what the drawn-but-absent direction needs: the path is gone, so there is no
     real path to ask about. Here the path exists, so ask about it directly.
     """
+    fallback = _fallback()
+    if fallback is not None:
+        return fallback.ignores(rel.as_posix(), is_dir=(ROOT / rel).is_dir())
     try:
         result = subprocess.run(
             ["git", "-C", str(ROOT), "check-ignore", "-q", str(rel)],
