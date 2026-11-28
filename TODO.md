@@ -147,13 +147,6 @@ Finished items move to the list at the end with the release they landed in.
   KMS export, an unparseable or password-protected file is recorded as an error
   rather than dropped, and no alias or friendly name reaches the output.
 
-### T22 `lint_layout` on a checkout without `.git`
-- Status: `ready`
-- The layout check asks `git check-ignore` which paths are ignored, so it fails
-  on a release tarball or a Docker `COPY` without `.git`.
-- Acceptance test: `make verify` passes on an extracted sdist with no `.git`,
-  and a test simulates the missing repository.
-
 ### T23 Complete the field run across every selected sector
 - Status: `ready` after T20
 - The 2026-08-06 run produced records for education only, one sector of nine.
@@ -197,6 +190,9 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Layout check on a checkout without `.git`: `.gitignore` read directly when git
+  does not know the tree; `make verify` green on a tracked-file copy (T22,
+  0.15.7)
 - Certificate fingerprints rejected by value in any position, in the structural
   guard, the prose scan and the HTML report's embedded data (T25, 0.15.6)
 - One suppression threshold per run: selection records it, aggregation and

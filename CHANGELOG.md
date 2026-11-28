@@ -3,6 +3,29 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.15.7] - 2026-11-29
+
+`make verify` passes on a checkout without `.git`, closing T22. No aggregate,
+score or report text changed.
+
+### Fixed
+- **The layout check failed on every checkout without `.git`.** It asked `git
+  check-ignore` which paths are ignored, and outside a git work tree the answer
+  was always no, so the map's `data/raw/`, which git ignores and a clean
+  checkout never has, was reported as drift. A release tarball or a Docker
+  `COPY` of the tree could not pass the gate it ships with. When git does not
+  know the tree, the check now reads `.gitignore` itself: negation, directory
+  patterns, anchoring, globs within a component and `**` across them, and the
+  rule that a path under an ignored directory stays ignored. Without git and
+  without `.gitignore` it still fails closed.
+
+### Verified
+- On a copy of the tracked files with no `.git`, `make verify` exits 0 with 322
+  passed and 3 skipped, the skips being the tests that need git. Against
+  v0.15.6 the same check fails on `data/raw`. A negative control, an undrawn
+  module directory in the copy, still fails the check. `make verify` in the
+  repository: 325 passed, coverage 80.94%.
+
 ## [0.15.6] - 2026-11-29
 
 Certificate fingerprints are caught by value, closing T25. No aggregate, score
