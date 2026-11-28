@@ -18,20 +18,6 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Defects and gaps that affect the numbers
 
-### T19 Reconcile the suppression threshold between selection and aggregation
-- Status: `ready`
-- `pqc-select --min-bucket` and `pqc-collect --min-bucket` are separate
-  arguments with the same default, and nothing compares them. The 2026-08-06
-  run selected at 5 and aggregated at 1 (`docs/FIELD-RUN.md`); no emitted bucket
-  was below 5, so nothing was disclosed, and nothing would have stopped it.
-- Decide with it which count the minimum applies to. Aggregation checks
-  `hosts_observed`; in the committed education aggregate that is 12, while the
-  quantum-vulnerable figure describes the 3 hosts with a certificate.
-- Acceptance test: aggregation fails when its threshold differs from the one
-  recorded in the selection manifest, unless the aggregate records an explicit
-  override with a reason; a test covers both paths, and the chosen count is
-  documented in `docs/MECHANISMS.md` section 5.
-
 ### T20 Distinguish "no certificate in CT" from "host not collected"
 - Status: `ready`
 - Nine of twelve education hosts in the field run produced no certificate. The
@@ -178,7 +164,7 @@ Finished items move to the list at the end with the release they landed in.
   and a test simulates the missing repository.
 
 ### T23 Complete the field run across every selected sector
-- Status: `ready` after T19 and T20
+- Status: `ready` after T20
 - The 2026-08-06 run produced records for education only, one sector of nine.
 - Acceptance test: all selected sectors collected under `tee`, the log kept
   under `runs/`, and the run recorded in `docs/FIELD-RUN.md` with the same
@@ -220,6 +206,10 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- One suppression threshold per run: selection records it, aggregation and
+  scoring read it and fail on a different value without a recorded reason,
+  counted on hosts with a certificate; committed aggregate re-derived (T19,
+  0.15.5)
 - Prose lint in `make verify`: em-dashes, label vocabulary, unused allowlist
   entries; disclosure scan over every tracked document (0.15.4)
 - Generated report prints the shared limitations list, checked against the

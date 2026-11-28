@@ -37,7 +37,7 @@ making the number it produces wrong in a direction somebody benefits from.
 | B2, offline estate | arbitrary bytes from a directory a third party assembled | same parser; host identity taken from the signed subject, never from the filename |
 | B3, configuration | `targets.yaml`, `weights.yaml`, allowlist | `--validate-config`; the allowlist is the only thing that authorises an active probe |
 | B4, committed output | sector aggregates, generated report, documentation prose | `assert_no_host_identifiers`, `assert_bucket_sizes`, prose scan in CI; citation hosts are admitted in prose only |
-| B5, command line | `--sector`, `--milestone`, `--pem-dir`, `--min-bucket`, paths | sector shape-validated at source and re-checked at aggregation; milestone parsed as a date; paths never derived from data; the bucket threshold is not reconciled between selection and aggregation (T19) |
+| B5, command line | `--sector`, `--milestone`, `--pem-dir`, `--min-bucket`, paths | sector shape-validated at source and re-checked at aggregation; milestone parsed as a date; paths never derived from data; the bucket threshold is read from the selection manifest by aggregation and scoring, and a different value fails unless the reason is written into the output |
 | B6, chart data path | date pairs read from the raw store by the HTML report path | the one sanctioned raw-store read outside collection; fields restricted to `not_before`/`not_after`; embedded for first-party estates only; output re-scanned by the guard |
 
 ## Adversaries and what they attempt

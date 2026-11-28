@@ -78,7 +78,7 @@ flowchart TD
 | `HostStore` | One file per host, atomic write, TTL freshness, resumable at host granularity. Git-ignored and never committed | `MECHANISMS.md` §4 |
 | `_regime` | Resolves one store to one modality, provenance and first-party flag. A store holding two modalities refuses to aggregate | `MECHANISMS.md` §2 |
 | `config.py` | Reads the milestone from `weights.yaml` in one place, so every consumer computes against the same date | `MECHANISMS.md` §5, §7 |
-| `aggregate` | Host records to sector counts and the decision layer. Minimum bucket size relaxed only when a source asserted a first-party estate | `MECHANISMS.md` §5 |
+| `aggregate` | Host records to sector counts and the decision layer. Minimum bucket size counted on hosts with a certificate, read from the selection manifest, relaxed only when a source asserted a first-party estate | `MECHANISMS.md` §5 |
 | disclosure guard | The scope statement as executable code, on structured output and on committed prose. Fails closed | `MECHANISMS.md` §6; `THREAT-MODEL.md`, A1 |
 | `hndl_score.py` | Exposure years against the configured milestone, read from the raw store, weights from config, sector horizon named as an assumption | `MECHANISMS.md` §7 |
 | `handshake_demo.py` | The one component that sends packets to a named host, restricted to hosts declared `self` or `reference` | `MECHANISMS.md` §8; `THREAT-MODEL.md`, A4 |
@@ -108,7 +108,9 @@ only (`THREAT-MODEL.md`, B6 and A7).
 **A source, not a flag, decides the regime.** Provenance, modality and
 first-party status are properties of where the data came from. No command-line
 argument can assert them, which is what stops suppression being switched off for
-third-party data. The threshold value itself is still an argument (T19).
+third-party data. The threshold value is recorded once, by selection, and the
+stages after it read it from the manifest; running at another value needs a
+reason written into the output.
 
 **Unknown is not negative.** Tri-state across parsing, capability resolution and
 scoring. An unidentified algorithm, an unresolvable version and an absent sector

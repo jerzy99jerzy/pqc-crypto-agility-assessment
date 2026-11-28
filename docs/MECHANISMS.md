@@ -71,9 +71,11 @@ machine-to-machine endpoints, which is where long confidentiality horizons
 concentrate. The method therefore undercounts the highest-HNDL assets, and the
 note travels with the numbers.
 
-The minimum bucket size recorded here is not compared with the one aggregation
-uses. The first field run selected at 5 and aggregated at 1, and nothing
-noticed (T19, `docs/FIELD-RUN.md`).
+The minimum bucket size recorded here is the one every later stage of the run
+uses. Aggregation and scoring read it from the manifest, and a different value
+on their command line fails unless `--min-bucket-override-reason` writes the
+reason into their output. Until 0.15.5 nothing compared them: the first field
+run selected at 5 and aggregated at 1 (`docs/FIELD-RUN.md`).
 
 ## 2. Sources and the regime they carry
 
@@ -183,12 +185,24 @@ and PQC indicators. A sector holding fewer than the minimum number of hosts is
 **suppressed entirely** rather than reported with n=1, because a bucket of one
 is a named organisation wearing a sector label.
 
-The minimum is checked against `hosts_observed`. A labelled sub-population can
-be smaller: on the 2026-08-06 run, education cleared the threshold at 12 hosts
-observed while its quantum-vulnerable figure described 3 hosts with a
-certificate. Which count the minimum should apply to is open (T19). The
-aggregate also cannot yet tell a host with no certificate in CT from a host the
-run never reached (T20).
+The minimum is counted on `hosts_with_certificate`, because every labelled
+counter in a bucket (key algorithms, signature algorithms, quantum-vulnerable
+keys, validity, issuers, the decision layer) describes the hosts that had a
+parsed certificate. `hosts_observed` also counts hosts that contribute to no
+label. Until 0.15.5 the check counted those: on the 2026-08-06 run, education
+cleared a threshold of 5 at 12 hosts observed while every label in the bucket
+described 3, and the committed aggregate published them. Re-derived under the
+current rule, education is suppressed.
+
+The threshold comes from the selection manifest (§1). Aggregation and scoring
+resolve it with the same function from the same store, so one run cannot
+publish a sector in the aggregate and suppress it in the scores, which 0.15.4
+did: the scorer counted hosts with a certificate against its own default. The
+output records the threshold, the count it applies to, where it came from and,
+for an override, the reason. A first-party estate is held to a threshold of 1:
+a sector in which no certificate parsed has nothing to describe and is listed
+as suppressed. The aggregate cannot yet tell a host with no certificate in CT
+from a host the run never reached (T20).
 
 **Sector labels.** A sector names a category, never an organisation. The label
 supplied with the offline source becomes a dictionary key in the committed
