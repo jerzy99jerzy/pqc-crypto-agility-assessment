@@ -29,3 +29,6 @@ build/
 *.tar.gz
 *.zip
 runs/
+
+# Splunk HEC batch files written by pqc-splunk --out: transfer files, regenerable
+exports/

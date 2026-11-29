@@ -1,0 +1,23 @@
+* Question: per sector, how many certificates does the latest ANANKE assessment
+* place on each side of the decision split, and how many keys could it not
+* classify?
+*
+* Reads the export `pqc-splunk` writes (docs/SPLUNK.md), not telemetry: one
+* event per sector per export, the latest export winning. The unknown count is
+* a column of its own and is never folded into either verdict, so a share of
+* vulnerable keys is read next to the share nobody could classify.
+*
+* Source: the index that receives the pqc-splunk export, sourcetype
+* ananke:sector, schema ananke-splunk/1. Adjust the index to the deployment.
+* Validation status: [inference] - the event shape is pinned by
+* tests/test_sprint16.py; the search has not run against a live indexer (T29).
+
+index=pqc sourcetype=ananke:sector schema="ananke-splunk/1" earliest=-90d@d
+| dedup sector modality sortby -_time
+| eval share_unknown=if(hosts_with_certificate>0, round(100*key_vulnerable_unknown/hosts_with_certificate, 1), null())
+| table sector modality hosts_with_certificate key_vulnerable_true key_vulnerable_unknown key_vulnerable_false share_unknown intervention_required self_resolving_via_rotation min_bucket_size threshold_source artifact_generated_at
+| sort - intervention_required
+
+* A sector missing from the result was suppressed at aggregation or never
+* collected. The run event says which: sourcetype=ananke:run, field
+* disclosure.suppressed_sectors.

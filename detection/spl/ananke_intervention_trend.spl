@@ -1,0 +1,20 @@
+* Question: between assessments, is the work that normal renewal will not do
+* getting smaller?
+*
+* A trend across exports, deliberately not a threshold. intervention_required
+* counts certificates valid past the milestone, which no scheduled renewal
+* replaces, so it is the part of a migration plan that costs a decision each.
+* A gradient that does not fall is the finding; a level on its own says
+* nothing about whether the programme works.
+*
+* Source: the index that receives the pqc-splunk export, sourcetype
+* ananke:sector, schema ananke-splunk/1.
+* Validation status: [inference] - not run against a live indexer (T29).
+
+index=pqc sourcetype=ananke:sector schema="ananke-splunk/1" earliest=-365d@d
+| eval series=sector." (".modality.")"
+| timechart span=1w latest(intervention_required) AS intervention_required BY series
+
+* An export is one point per sector. Two exports of the same aggregate carry
+* the same artifact_generated_at; de-duplicate on it before reading a flat
+* line as no progress.

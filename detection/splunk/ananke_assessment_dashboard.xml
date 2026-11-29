@@ -1,0 +1,140 @@
+<form version="1.1" theme="dark">
+  <label>ANANKE: PQC readiness from the latest assessment</label>
+  <description>Reads the pqc-splunk export (schema ananke-splunk/1), never telemetry. One event per sector per export; the latest export per sector wins. Unknown is its own column and never counts as safe. Five searches on open, none refreshing. Validation status: [inference] until pasted into a live Splunk (T29).</description>
+
+  <fieldset submitButton="false" autoRun="true">
+    <input type="text" token="idx">
+      <label>Index</label>
+      <default>pqc</default>
+    </input>
+    <!-- 90 days, not the usual 24 hours: an export is a snapshot written per
+         assessment, so a day-wide window is usually empty. The index holds tens
+         of events per export, so the wider window costs nothing. -->
+    <input type="time" token="tr">
+      <label>Window</label>
+      <default>
+        <earliest>-90d@d</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+  </fieldset>
+
+  <search id="base_sector">
+    <query>index=$idx$ sourcetype=ananke:sector schema="ananke-splunk/1"
+| dedup sector modality sortby -_time
+| fields _time sector modality hosts_observed hosts_with_certificate key_vulnerable_true key_vulnerable_false key_vulnerable_unknown beyond_milestone_true beyond_milestone_false beyond_milestone_unknown self_resolving_via_rotation intervention_required pqc_indicators_observed min_bucket_size threshold_source artifact_generated_at</query>
+    <earliest>$tr.earliest$</earliest>
+    <latest>$tr.latest$</latest>
+  </search>
+
+  <row>
+    <panel>
+      <title>Intervention required</title>
+      <single>
+        <search base="base_sector">
+          <query>| stats sum(intervention_required) AS certificates</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="underLabel">valid past the milestone, no renewal replaces them</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Self-resolving through rotation</title>
+      <single>
+        <search base="base_sector">
+          <query>| stats sum(self_resolving_via_rotation) AS certificates</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="underLabel">expire before the milestone</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Key algorithm not recognised</title>
+      <single>
+        <search base="base_sector">
+          <query>| stats sum(key_vulnerable_unknown) AS certificates</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="underLabel">unknown, not safe: resolve before reading the shares</option>
+      </single>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Latest assessment per sector</title>
+      <table>
+        <search base="base_sector">
+          <query>| eval vulnerable=key_vulnerable_true, unknown=key_vulnerable_unknown, not_vulnerable=key_vulnerable_false
+| table sector modality hosts_with_certificate vulnerable unknown not_vulnerable intervention_required self_resolving_via_rotation min_bucket_size threshold_source artifact_generated_at
+| sort - intervention_required</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Intervention required, across assessments</title>
+      <chart>
+        <search>
+          <query>index=$idx$ sourcetype=ananke:sector schema="ananke-splunk/1"
+| eval series=sector." (".modality.")"
+| timechart span=1w latest(intervention_required) AS intervention_required BY series</query>
+          <earliest>$tr.earliest$</earliest>
+          <latest>$tr.latest$</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>At-rest keys (reported)</title>
+      <table>
+        <search>
+          <query>index=$idx$ sourcetype=ananke:keys schema="ananke-splunk/1"
+| dedup sector sortby -_time
+| table sector keys_observed quantum_vulnerable_true quantum_vulnerable_unknown quantum_vulnerable_false no_expiry_set outlives_milestone hsm_backed artifact_generated_at</query>
+          <earliest>$tr.earliest$</earliest>
+          <latest>$tr.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Crypto library capability, devices by verdict</title>
+      <table>
+        <search>
+          <query>index=$idx$ sourcetype=ananke:capability schema="ananke-splunk/1"
+| dedup library version sortby -_time
+| stats sum(devices) AS devices sum(rows) AS rows BY verdict</query>
+          <earliest>$tr.earliest$</earliest>
+          <latest>$tr.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Last export and its disclosure policy</title>
+      <table>
+        <search>
+          <query>index=$idx$ sourcetype=ananke:run schema="ananke-splunk/1"
+| head 1
+| spath path=disclosure.suppressed_sectors{} output=suppressed
+| eval suppressed=mvjoin(suppressed, ", ")
+| table exported_at ananke_version event_count modality disclosure.min_bucket_size disclosure.min_bucket_counts disclosure.threshold_source suppressed</query>
+          <earliest>$tr.earliest$</earliest>
+          <latest>$tr.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>
