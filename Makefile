@@ -1,4 +1,4 @@
-.PHONY: help install select collect aggregate score capability report validate verify coverage handshake test lint lint-sigma lint-spl lint-limitations lint-layout lint-disclosure lint-prose
+.PHONY: help install select collect aggregate score capability report splunk-export validate verify coverage handshake test lint lint-sigma lint-spl lint-limitations lint-layout lint-disclosure lint-prose
 
 help:
 	@grep -E '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -23,6 +23,9 @@ capability:      ## resolve PQC capability from a software inventory export (INV
 
 report:          ## render docs/report.md from committed aggregates
 	pqc-report
+
+splunk-export:   ## committed aggregates as a Splunk HEC batch file under exports/, no network
+	pqc-splunk --out
 
 handshake:       ## active probe, allowlisted hosts only, requires OpenSSL >= 3.5
 	pqc-handshake --allowlist config/reference_hosts.yaml

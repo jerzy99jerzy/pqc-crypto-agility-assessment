@@ -418,11 +418,13 @@ pqc-crypto-agility-assessment/
 │   └── reporting/
 │       ├── build_report.py   #   aggregates to docs/report.md; HTML chart reads date pairs
 │       ├── html_report.py    #   single file, no network, chart gated to first-party
-│       └── limitations.py    #   the limits both reports print, checked against README
+│       ├── limitations.py    #   the limits both reports print, checked against README
+│       └── splunk_export.py  #   aggregates to Splunk HEC events, guarded per event
 ├── detection/
 │   ├── sigma/                #   Zeek and Windows inventory rules
 │   ├── kql/                  #   Defender, Sentinel, Resource Graph queries
-│   └── spl/                  #   Splunk searches, same questions as the KQL set
+│   ├── spl/                  #   Splunk searches: telemetry, plus two over the export
+│   └── splunk/               #   dashboard over the exported assessment
 ├── config/
 │   ├── targets.example.yaml
 │   ├── classification.yaml   # sector rules, hashed into the manifest
@@ -460,6 +462,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint13.py      #   at-rest keys, two clocks
 │   ├── test_sprint14.py      #   IPv6 and byte-string guard bypasses
 │   ├── test_sprint15.py      #   layout exemption, report drift, citations, prose lint, threshold
+│   ├── test_sprint16.py      #   Splunk export: contract, guard, TLS transport, dashboard budget
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
