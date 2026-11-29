@@ -125,7 +125,10 @@ flowchart TB
 
     hs["handshake_demo.py, modality B<br/>one TLS 1.3 handshake<br/>OpenSSL 3.5 or later"]
 
-    guard{{"disclosure.py<br/>forbidden keys, hostnames<br/>IPv4, IPv6, bucket size<br/>FAIL CLOSED"}}
+    guard{{"disclosure.py<br/>forbidden keys, hostnames<br/>IPv4, IPv6, fingerprints<br/>bucket size, FAIL CLOSED"}}
+
+    exp["splunk_export.py, pqc-splunk<br/>one event per count<br/>review file in exports/, git-ignored"]
+    hec[("Splunk HEC, operator-owned<br/>https, verified, no redirect")]
 
     subgraph committed["Committed artefacts"]
         man["selection manifest<br/>counts and hashes, no names"]
@@ -157,18 +160,25 @@ flowchart TB
     rep_in --> report
     hsrec --> report
     store -. "date pairs, first-party chart only" .-> report
+    man --> exp
+    rep_in --> exp
+    side --> exp
+    exp --> hec
 
     guard -.-> man
     guard -.-> rep_in
     guard -.-> side
     guard -.-> report
+    guard -. "every event, again" .-> exp
 
     classDef raw fill:#2a2a2a,stroke:#888,color:#eee;
     classDef safe fill:#14342b,stroke:#3fae7c,color:#eee;
     classDef gate fill:#3a1414,stroke:#c0564a,color:#fff;
+    classDef peer fill:#1b2a3a,stroke:#5a8fc0,color:#eee;
     class store raw;
     class man,rep_in,hsrec,side,report,detect safe;
     class guard gate;
+    class hec peer;
 ```
 
 Read in one line: a pinned public ranking defines the denominator, passive
@@ -178,14 +188,17 @@ assumption (the sector horizon), and no count reaches the committed zone without
 clearing the guard. The handshake record is the exception by design: it names
 the allowlisted hosts it probed, so the structural guard is not applied to it
 (T1). Two outputs are not yet rendered by the report: the key inventory and the
-estate completeness check. The detection pack is consumed by a SOC, not by this
-pipeline.
+estate completeness check. `pqc-splunk` carries the committed counts, and
+nothing else, to a Splunk the operator names, with every event passed through
+the guard again; the handshake record is not among them. The detection pack is
+consumed by a SOC, not by this pipeline.
 
 ## Runtime mechanism
 
 The Architecture diagram is static structure. This one is the order of a run:
-the six `make` targets plus the offline branch, including the two places a run
-stops itself, the rate-limited collection loop and the fail-closed guard.
+the seven `make` targets plus the offline branch, including the two places a
+run stops itself, the rate-limited collection loop and the fail-closed guard.
+The last target, the Splunk export, is optional.
 
 ```mermaid
 sequenceDiagram
@@ -199,6 +212,8 @@ sequenceDiagram
     participant SC as hndl_score
     participant CAP as pqc_capability
     participant REP as build_report
+    participant EXP as splunk_export
+    participant HEC as Splunk HEC (operator-owned)
 
     Op->>SEL: make select (pinned, hashed ranking)
     SEL-->>Op: selection manifest (counts, hashes, no names)
@@ -234,6 +249,20 @@ sequenceDiagram
     Op->>REP: make report
     REP->>G: rendered markdown
     G-->>REP: docs/report.md (guard-clean, or build fails)
+
+    opt Splunk export, to the operator's own collector
+        Op->>EXP: make splunk-export
+        EXP->>G: each event alone
+        alt any event fails
+            G--xEXP: FAIL CLOSED, nothing written, exit 3
+        else clean
+            EXP-->>Op: batch file in exports/, for review
+        end
+        Op->>EXP: pqc-splunk --send-file
+        EXP->>G: every line again
+        EXP->>HEC: batches over verified https, redirects refused
+        HEC-->>EXP: status code only, body unread
+    end
 ```
 
 Each participant maps to the module that implements it and to the section of
@@ -306,6 +335,12 @@ key material. [`detection/README.md`](./detection/README.md) carries a
 validation-status table that separates what was checked locally from what rests
 on vendor documentation. Every field name is `[inference]` until it has been
 run against a live tenant or indexer (T4, T15).
+
+The assessment itself can sit beside that telemetry. `pqc-splunk` exports the
+committed aggregates as events (Stage 7), and `detection/splunk/` holds a
+dashboard over them, with two searches in `detection/spl/` reading the same
+events. Those three read the export, not telemetry, and are `[inference]` until
+the export has run against a live indexer (T29).
 
 ## What this assessment will not tell you
 
@@ -443,6 +478,7 @@ pqc-crypto-agility-assessment/
 │   ├── COMPETITORS.md        #   what else exists, and what that leaves standing
 │   ├── ROTATION-CADENCE.md   #   issuance cadence as a capability proxy, proposed
 │   ├── FIELD-RUN.md          #   first real run: protocol and observed failures
+│   ├── SPLUNK.md             #   the Splunk export: contract, transport, receiving side
 │   └── report.md             #   generated
 ├── tests/
 │   ├── conftest.py           # puts repo root on sys.path once
@@ -666,6 +702,64 @@ certificates' validity dates, which it reads from the raw store. For a
 third-party estate the chart is withheld, because unique date pairs are
 searchable in CT (`docs/THREAT-MODEL.md`, A7).
 
+### Stage 7: Splunk export (optional, to your own collector)
+
+`pqc-splunk` sends the committed aggregates to a Splunk HTTP Event Collector,
+one sourcetype per artefact. It reads `data/aggregates/` and nothing else, and
+every event passes the disclosure guard on its own before anything is written
+or sent. The handshake record is not exported (T1). The field contract, the
+transport rules and the receiving side's configuration are in
+[`docs/SPLUNK.md`](./docs/SPLUNK.md).
+
+Write the batch to a file and read it before anything leaves the machine:
+
+```bash
+pqc-splunk --dry-run
+pqc-splunk --out exports/assessment.json
+```
+
+`make splunk-export` writes the same batch under a timestamped name, and
+`exports/` is git-ignored. Events go to the token's default index unless
+`ANANKE_HEC_INDEX` names another before the batch is written.
+
+The next two blocks each ask for a value, and a command that reads input takes
+the rest of a paste as its answer, so each is one line, pasted alone. The first
+asks for the collector's address, `https://` with the port. The second asks for
+the token without echoing it, refuses an empty value or one that carries
+whitespace instead of trimming it, and writes it to a file only you can read.
+Where `pbcopy` exists, as on macOS, it then empties the clipboard the token was
+pasted from.
+
+```bash
+printf 'HEC URL: ' && IFS= read -r ANANKE_HEC_URL && export ANANKE_HEC_URL
+```
+
+```bash
+printf 'HEC token: ' && IFS= read -rs ANANKE_T && echo && if [ -z "$ANANKE_T" ] || printf '%s' "$ANANKE_T" | grep -q '[[:space:]]'; then echo "STOP: the token is empty or carries whitespace"; else (umask 077 && mkdir -p "$HOME/.config/ananke" && printf '%s\n' "$ANANKE_T" > "$HOME/.config/ananke/hec.token") && echo "token file written, ${#ANANKE_T} characters"; fi; unset ANANKE_T; if command -v pbcopy >/dev/null; then pbcopy < /dev/null && echo "clipboard emptied"; fi
+```
+
+A collector whose certificate comes from a private CA needs that CA's PEM. Put
+it at `~/.config/ananke/hec-ca.pem`; this line trusts it when it is there and
+says so when it is not:
+
+```bash
+if [ -f "$HOME/.config/ananke/hec-ca.pem" ]; then export ANANKE_HEC_CA_BUNDLE="$HOME/.config/ananke/hec-ca.pem" && echo "trusting the CA in hec-ca.pem"; else echo "no hec-ca.pem, so the system trust store decides"; fi
+```
+
+Then test the path and send the file you reviewed:
+
+```bash
+export ANANKE_HEC_TOKEN_FILE="$HOME/.config/ananke/hec.token"
+pqc-splunk --check
+pqc-splunk --send-file exports/assessment.json
+```
+
+`--check` asks the collector's health endpoint whether the route, the firewall
+and the certificate let this host through, without the token and without data.
+Verification has no off switch. Exit codes: 2 for configuration, 3 when the
+guard refuses an event and nothing is written or sent, 4 when delivery fails,
+with the status and the first thing to check.
+
 ### One-shot
 
 With `config/targets.yaml` in place:
@@ -686,6 +780,11 @@ make collect aggregate score report
   output. That is the guard doing its job; do not suppress it, find the leak.
 - Coverage below the floor: logic coverage regressed. `make coverage` shows
   the missing lines.
+- `pqc-splunk` exits 4 with `certificate is not trusted`: the collector's
+  certificate comes from a CA this machine does not trust. Point
+  `ANANKE_HEC_CA_BUNDLE` at that CA's PEM. With `unreachable`, something between
+  this host and the collector is in the way, and `pqc-splunk --check` tests that
+  path alone.
 
 ## Current state
 
@@ -704,6 +803,10 @@ Gaps that affect the numbers today `[measured]`:
 - One real collection exists, partial: one sector of nine, and that sector is
   below the minimum bucket, so the committed aggregate publishes no sector
   ([`docs/FIELD-RUN.md`](./docs/FIELD-RUN.md)).
+- For the same reason the Splunk export of the committed aggregates carries two
+  events, the selection and the run, and no sector. The export has not run
+  against a live indexer, so everything on the Splunk side is `[inference]`
+  (T29).
 
 ## Documentation
 
@@ -716,6 +819,7 @@ Gaps that affect the numbers today `[measured]`:
 | [`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md) | you review the guard and the number as a security boundary |
 | [`docs/DECISIONS.md`](./docs/DECISIONS.md) | you want the rejected options and what would reopen each |
 | [`docs/FIELD-RUN.md`](./docs/FIELD-RUN.md) | you run the pipeline against a real target set |
+| [`docs/SPLUNK.md`](./docs/SPLUNK.md) | you send the assessment to Splunk, or configure the receiving side |
 | [`docs/COMPETITORS.md`](./docs/COMPETITORS.md) | you want what else exists and what that leaves standing |
 | [`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md) | you want the issuance-cadence proposal |
 | [`detection/README.md`](./detection/README.md) | you deploy the detection pack and want its validation status |

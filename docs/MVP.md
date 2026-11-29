@@ -2,9 +2,11 @@
 
 Project codename: ANANKE.
 
-Version 1.1, 2026-11-15. MVP-A met with the README's own-infrastructure claim
-narrowed; MVP-B notes the partial field run; the commercial note no longer
-contradicts the distance estimate above it.
+Version 1.2, 2026-11-29. MVP-B and MVP-C record the Splunk export, which
+exists and has not met a live indexer. Version 1.1 (2026-11-15) met MVP-A with
+the README's own-infrastructure claim narrowed, noted the partial field run
+under MVP-B, and stopped the commercial note contradicting the distance
+estimate above it.
 
 `TODO.md` states what is not done. This file states what *finished* means, which
 is a different question and was unanswered for eight sprints. Without it every
@@ -91,8 +93,9 @@ item is not code: it is register data for T7, which is free to obtain and
 tedious to normalise.
 
 **The real gap.** Nothing in the repository produces a client-facing deliverable
-beyond `docs/report.md`, and that has never been generated from real input. This
-is the only item on the list that cannot be unblocked with money or access.
+beyond `docs/report.md` and, since 0.16.0, the same aggregates as events in the
+client's own Splunk, and neither has been generated from real input. This is
+the only item on the list that cannot be unblocked with money or access.
 
 ---
 
@@ -115,6 +118,9 @@ is not a product.
 - [ ] Each Sigma rule compiled to at least one concrete backend via `sigma
       convert`, with the output committed. Rules that only parse are not
       deployable content.
+- [~] The assessment beside the telemetry: `pqc-splunk` exports the aggregates
+      as events, with a dashboard and two searches over them (0.16.0). None of
+      it has run against a live indexer (T29).
 - [ ] Versioning and a maintenance commitment stated, since a ruleset that is
       not maintained is a one-off download, not a subscription.
 

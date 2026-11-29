@@ -129,6 +129,25 @@ Finished items move to the list at the end with the release they landed in.
   cannot be validated stay `[inference]` and say why. The same session records
   what each scheduled query costs at real telemetry volume.
 
+### T29 Run the Splunk export against a live indexer
+- Status: `ready` (needs a Splunk the maintainer runs, not a client's; can
+  share the T15 session)
+- Everything on the receiving side of `pqc-splunk` rests on Splunk's
+  documentation: field extraction under the default `KV_MODE`, whether the
+  health endpoint answers without a token, how the dashboard renders, what its
+  searches cost. The committed aggregates export two events and no sector, so
+  the run needs a first-party estate, the synthetic fixture included, to
+  exercise the sector, score and key sourcetypes.
+- Acceptance test: one export sent with `--check`, `--out` and `--send-file`
+  to a token limited to one index; `| stats count by sourcetype` over that
+  index equals the per-sourcetype count in the reviewed file; `| fieldsummary`
+  per sourcetype lists every field of the contract table in `docs/SPLUNK.md`;
+  the dashboard pasted unchanged, every panel rendering, with the number of
+  searches dispatched on open observed; the `--check` answer recorded. Each
+  Splunk-side row in `docs/SPLUNK.md` and `detection/README.md` then moves to
+  `[measured]` with the command that produced it, or stays `[inference]` and
+  says why.
+
 ### T16 Sigma to backend compilation
 - Status: `ready`
 - The rules parse; nothing shows they convert to a deployable query for any
@@ -201,6 +220,10 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Splunk export: the committed aggregates as HEC events under the contract
+  `ananke-splunk/1`, every event guarded alone, a review file re-guarded before
+  it is sent, verified https only, and a dashboard with two searches over the
+  export (0.16.0)
 - Portfolio standard: `ENGINEERING.md` 1.5 with this repository's departures in
   section 14, a pull request template, dependabot for action pins, `CLAUDE.md`
   with the push rule, and the README's documentation, security and author

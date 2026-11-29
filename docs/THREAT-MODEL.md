@@ -2,12 +2,14 @@
 
 Project codename: ANANKE.
 
-Version 2.1, 2026-11-15. Version 2.0 (2026-08-05) re-probed every documented
-residual risk against the code. This revision corrects the two residuals that
+Version 2.2, 2026-11-29. Adds the Splunk export: the receiving collector's
+token as an asset, B7 as a boundary and A9 as an adversary. It is the first
+component that sends assessment output to a network peer, at an address the
+operator configures. Version 2.1 (2026-11-15) corrected the two residuals
 later releases closed, IPv6 under A1 and the missing cross-check under A3,
-against the tests that pin them, records two findings from probes run for this
-revision under A1 and A5, and puts the adversaries in order. The other
-residuals were not re-probed.
+against the tests that pin them, recorded probe findings under A1 and A5, and
+put the adversaries in order; version 2.0 (2026-08-05) re-probed every residual
+against the code. The other residuals were not re-probed for this revision.
 
 `docs/METHODOLOGY.md` covers what may be claimed from the data.
 `docs/MECHANISMS.md` covers how each mechanism works.
@@ -28,6 +30,9 @@ making the number it produces wrong in a direction somebody benefits from.
    retires a risk that is still live.
 3. **The operator's own estate data.** Since v0.9.0 the tool ingests client
    certificates, which are not secret but are commercially sensitive.
+4. **The receiving collector's token.** Since 0.16.0 the tool can hold a write
+   credential for a Splunk index, which may belong to somebody else. It is the
+   one secret the tool handles.
 
 ## Trust boundaries
 
@@ -39,6 +44,7 @@ making the number it produces wrong in a direction somebody benefits from.
 | B4, committed output | sector aggregates, generated report, documentation prose | `assert_no_host_identifiers`, `assert_bucket_sizes`, prose scan in CI; citation hosts are admitted in prose only |
 | B5, command line | `--sector`, `--milestone`, `--pem-dir`, `--min-bucket`, paths | sector shape-validated at source and re-checked at aggregation; milestone parsed as a date; paths never derived from data; the bucket threshold is read from the selection manifest by aggregation and scoring, and a different value fails unless the reason is written into the output |
 | B6, chart data path | date pairs read from the raw store by the HTML report path | the one sanctioned raw-store read outside collection; fields restricted to `not_before`/`not_after`; embedded for first-party estates only; output re-scanned by the guard |
+| B7, Splunk export | committed aggregates out to a collector the operator names, the token in a header, a status code back | reads `data/aggregates/` only; every event guarded alone before it is written or sent, and every line of a reviewed file guarded again; verified https, with no switch that turns verification off; redirects refused; no credentials, query string or fragment in the URL; response body unread |
 
 ## Adversaries and what they attempt
 
@@ -206,6 +212,44 @@ a second check: `git am` refuses a patch that does not apply to the recorded
 base. The green CI run on the pushed commit remains the final arbiter of what a
 release contains.
 
+### A9. The wrong receiver, or a channel that reshapes the export
+
+The export is the first output that leaves the machine over a network, and its
+destination is configuration. Five attempts, each against a different part of
+the path:
+
+- **A wrong URL.** A typo, a stale runbook or a poisoned name resolution sends
+  the batch and the token to a collector nobody intended. Control: certificate
+  verification ties the name to a CA the operator chose. Residual: a wrong URL
+  that presents a valid certificate receives both. The batch holds counts the
+  repository would publish anyway, so the token is the item of value.
+- **Interception on the path.** Without `ANANKE_HEC_CA_BUNDLE`, the trust
+  store Python's `ssl` module loads decides, and a TLS-inspecting proxy whose
+  CA sits in it is trusted. With the variable set, the bundle is the whole
+  trust store for that run: one CA where the system store in the test
+  environment held 120 `[measured]`. Naming the collector's CA therefore also
+  shuts out an interception CA, which is a reason to name it even for a
+  collector with a public certificate.
+- **A redirect.** A receiver, or a load balancer in front of it, answers with a
+  3xx to send the body and the Authorization header elsewhere. Control:
+  redirects are refused, pinned by a test against a real TLS server.
+- **An edited review file.** The file written for review is changed before it
+  is sent, to insert a host identifier, so that the owner of the receiving
+  index becomes the party who received the disclosure. Control: `--send-file`
+  guards every line again and refuses the whole file on one failure, pinned by
+  a test with an edited file.
+- **The token through a side channel.** A command-line argument shows in the
+  process list, a URL query string lands in proxy logs, and an error message
+  quoting the value lands in a terminal scrollback. Control: the token comes
+  from the environment or a file that grants group and others no access; a URL
+  with a query string or credentials is refused; a malformed token is refused,
+  not trimmed, and named by its length only; no log line or error carries it,
+  pinned by a test that captures both.
+
+Residual risk: the token at rest on the operator's machine, and a wrong URL
+with a valid certificate. Both are the operator's, and both are named in
+`docs/SPLUNK.md`.
+
 ## What this threat model does not cover
 
 - The correctness of the detection content in `detection/`. Rules are validated
@@ -214,3 +258,6 @@ release contains.
 - Supply chain of the Python dependencies.
 - The machine the tool runs on. If it is compromised, none of the above matters.
 - Physical or network-level attacks against Certificate Transparency operators.
+- The receiving Splunk: who can search the index, how long it keeps events, and
+  what else the token may write to. `docs/SPLUNK.md` recommends a token limited
+  to one index; the receiving side decides.

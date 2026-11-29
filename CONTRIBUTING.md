@@ -62,6 +62,11 @@ These are enforced by code, not by review, and the enforcement is the point.
   passive, public data only. The split is enforced in
   `ananke/active/handshake_demo.py` and in the directory layout; do not cross
   it.
+- **The Splunk export carries what is committed, and nothing more.**
+  `pqc-splunk` reads `data/aggregates/` only and guards every event alone. A new
+  artefact is exported only after a builder maps it, and a new field joins the
+  contract table in `tests/test_sprint16.py` in the same commit; a renamed or
+  removed field moves the contract to `ananke-splunk/2`.
 
 ## Prose
 
@@ -78,6 +83,11 @@ The repository's prose follows the same discipline as its code, and
   a reviewed change, and an entry no document cites fails the build.
 - Command blocks are safe to paste into zsh: no inline `#` comments, globs
   quoted, no `<placeholder>` arguments, since `<` is a redirection there.
+- A command that reads input is one line in a block of its own, because it
+  takes the rest of a paste as its answer. A secret is read with
+  `IFS= read -rs`, so it is neither echoed nor trimmed, and is never written
+  into the block; a check on it prints its length, never a fragment, and the
+  clipboard it came through is emptied after use.
 - A changelog entry names the defect, not the change, and every count in it
   comes from a command.
 
@@ -113,6 +123,11 @@ Structure must parse: `make lint-sigma` for Sigma, `make lint-spl` for the SPL
 pack. Every rule carries a validation-status expectation in
 `detection/README.md`. If you have not run it against a live sensor or tenant,
 it is `[inference]`, and saying so is required.
+
+A search or a dashboard panel over the Splunk export reads `ananke:*`
+sourcetypes of the current contract only, shows every count of vulnerable keys
+with its unknown count, and stays inside the budget the dashboard tests hold it
+to: at most six searches dispatched on open, none refreshing.
 
 ## Optional pre-commit hook
 

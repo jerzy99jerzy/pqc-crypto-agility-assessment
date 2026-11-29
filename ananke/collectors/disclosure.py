@@ -229,6 +229,7 @@ _PROSE_CITATIONS = frozenset({
     "groups.google.com",               # NIST pqc-forum thread
     "list.nist.gov",                   # the forum's list domain, inside that URL
     "docs.paloaltonetworks.com",       # vendor PQC detection documentation
+    "help.splunk.com",                 # HEC endpoints, status codes, field extraction
 })
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
