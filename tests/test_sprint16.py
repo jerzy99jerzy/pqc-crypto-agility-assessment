@@ -1,7 +1,7 @@
 """Sprint 16: the committed aggregates, exported to Splunk.
 
 The export adds a network peer, the operator's own HTTP Event Collector, and a
-credential, its token. The tests hold four promises:
+credential, its token. The tests hold five promises:
 
 1. What leaves is what is already committed. Events come from
    `data/aggregates/` only, every envelope passes the structural guard on its
@@ -13,6 +13,8 @@ credential, its token. The tests hold four promises:
    flag, verification always on with a CA bundle as the only way to trust a
    private CA, redirects refused, the token in a header and in no message.
 4. A file written for review is held to the same rules when it is sent.
+5. What the documents say matches: the contract table in docs/SPLUNK.md
+   against the events, and the README's Stage 7 blocks run as pasted.
 
 The transport tests run a real TLS server on loopback, with a CA and a server
 certificate generated at test time, so trust is exercised by the ssl module and
@@ -27,8 +29,11 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import shutil
 import ssl
+import subprocess
+import sys
 import threading
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -668,3 +673,120 @@ def test_the_dashboard_reads_only_ananke_sourcetypes_of_this_schema():
         assert "sourcetype=ananke:" in query
         assert 'schema="ananke-splunk/1"' in query
 
+
+# --------------------------------------------------------------------------- #
+# The operator's guide, held to the code
+# --------------------------------------------------------------------------- #
+SPLUNK_MD = REPO / "docs" / "SPLUNK.md"
+_TICKED = re.compile(r"`([^`]+)`")
+
+
+def _table_rows(heading: str) -> list[list[str]]:
+    """The rows of the first table under `heading`, as lists of cells."""
+    text = SPLUNK_MD.read_text(encoding="utf-8")
+    section = text.split(heading, 1)[1].split("\n## ", 1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("| ")]
+    return [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[2:]]
+
+
+def test_the_guide_lists_the_same_common_fields_as_the_events():
+    text = SPLUNK_MD.read_text(encoding="utf-8")
+    sentence = text.split("Every event carries six fields:", 1)[1].split(".", 1)[0]
+    assert sorted(_TICKED.findall(sentence)) == sorted(_COMMON)
+
+
+def test_the_guide_contract_table_matches_the_events(aggregates):
+    """CONTRACT pins the events; this pins the document to CONTRACT. A field
+    added to one and not the other fails here."""
+    documented = {}
+    for cells in _table_rows("## The contract"):
+        (sourcetype,) = _TICKED.findall(cells[0])
+        documented[sourcetype] = set(_TICKED.findall(cells[1]))
+    assert set(documented) == set(CONTRACT)
+    for sourcetype, fields in CONTRACT.items():
+        common = set(_COMMON) - ({"artifact", "artifact_generated_at"}
+                                 if sourcetype == sx.ST_RUN else set())
+        assert documented[sourcetype] | common == set(fields), sourcetype
+        assert not documented[sourcetype] & set(_COMMON), sourcetype
+
+
+def test_the_guide_maps_each_artefact_to_the_sourcetype_the_code_uses():
+    documented = {}
+    for cells in _table_rows("## What is exported"):
+        artefact = _TICKED.findall(cells[0])
+        (sourcetype,) = _TICKED.findall(cells[2])
+        documented[artefact[0] if artefact else cells[0]] = sourcetype
+    expected = {name: st for name, (st, _builder) in sx._BUILDERS.items()}
+    expected["every export"] = sx.ST_RUN
+    assert documented == expected
+    for name in sx.NOT_EXPORTED:
+        assert f"`{name}`" in SPLUNK_MD.read_text(encoding="utf-8")
+
+
+def _run_stage_7(shell: str, hec: _Hec, tmp_path: Path, token: str):
+    """Run the README's Stage 7 blocks, unedited, with the two prompts answered
+    on stdin and `pqc-splunk` provided by a shim, so no install is assumed."""
+    exe = shutil.which(shell)
+    if exe is None:
+        pytest.skip(f"{shell} is not installed")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    stage = readme[readme.index("### Stage 7"):readme.index("### One-shot")]
+    script = "\n".join(re.findall(r"```bash\n(.*?)```", stage, re.S))
+    assert "IFS= read -rs" in script and "--send-file exports/assessment.json" in script
+
+    shim = tmp_path / "bin" / "pqc-splunk"
+    shim.parent.mkdir()
+    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m ananke.reporting.splunk_export "$@"\n',
+                    encoding="utf-8")
+    shim.chmod(0o755)
+    # Shadows the real pbcopy, so the block's clipboard step is observed and a
+    # test run on a Mac never empties the operator's clipboard.
+    clip = tmp_path / "bin" / "pbcopy"
+    clip.write_text(f'#!/bin/sh\ncat > /dev/null\ntouch "{tmp_path}/clipboard-emptied"\n',
+                    encoding="utf-8")
+    clip.chmod(0o755)
+    home = tmp_path / "home"
+    (home / ".config" / "ananke").mkdir(parents=True)
+    (home / ".config" / "ananke" / "hec-ca.pem").write_bytes(hec.ca.read_bytes())
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANANKE_")}
+    env.update({"HOME": str(home), "PATH": f"{shim.parent}{os.pathsep}{env.get('PATH', '')}",
+                "PYTHONPATH": str(REPO)})
+    proc = subprocess.run([exe, "-c", script], input=f"{hec.url}\n{token}\n", text=True,
+                          capture_output=True, cwd=work, env=env, timeout=120)
+    return proc, home / ".config" / "ananke" / "hec.token", work
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+def test_the_readme_stage_7_blocks_run_as_pasted(shell, hec, tmp_path):
+    """The README promises blocks that work exactly as pasted. This runs them
+    against the loopback TLS server, in each shell that is installed."""
+    proc, token_file, work = _run_stage_7(shell, hec, tmp_path, TOKEN)
+
+    assert proc.returncode == 0, proc.stderr
+    assert TOKEN not in proc.stdout + proc.stderr
+    assert (tmp_path / "clipboard-emptied").exists()
+    assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
+    assert token_file.stat().st_mode & 0o777 == 0o600
+    health, post = hec.requests
+    assert health["path"] == "/services/collector/health"
+    assert "Authorization" not in health["headers"]
+    assert post["headers"]["Authorization"] == f"Splunk {TOKEN}"
+    reviewed = (work / "exports" / "assessment.json").read_text(encoding="utf-8")
+    assert post["body"].decode("utf-8").splitlines() == reviewed.splitlines()
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+@pytest.mark.parametrize("token", [f" {TOKEN}", f"{TOKEN} ", "", "a b"])
+def test_the_readme_token_block_refuses_whitespace_instead_of_trimming(shell, token, hec,
+                                                                      tmp_path):
+    """`IFS= read` keeps the stray space a paste brings along, so the block can
+    refuse it; a plain `read` would trim it and write a token nobody typed."""
+    proc, token_file, _work = _run_stage_7(shell, hec, tmp_path, token)
+
+    assert "STOP: the token is empty or carries whitespace" in proc.stdout
+    assert not token_file.exists()
+    assert (tmp_path / "clipboard-emptied").exists(), "a refused paste is cleared too"
+    assert not [r for r in hec.requests if r["method"] == "POST"], "nothing was sent"
+    assert proc.returncode != 0

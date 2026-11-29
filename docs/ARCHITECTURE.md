@@ -2,10 +2,12 @@
 
 Project codename: ANANKE.
 
-Version 1.1, 2026-11-15. The diagram and the block index now cover the
-cross-check, the key inventory, the HTML renderer and the configured milestone,
-all of which shipped after version 1.0. The scorer is drawn reading the raw
-store, which is what it does; version 1.0 drew it reading the aggregate.
+Version 1.2, 2026-11-29. The diagram, the block index and the network-peer
+invariant now cover the Splunk export, the first component that sends
+assessment output to a network peer, at an address the operator configures.
+Version 1.1 (2026-11-15) added the cross-check, the key inventory, the HTML
+renderer and the configured milestone, and drew the scorer reading the raw
+store, which is what it does.
 
 Three documents, three questions. `docs/METHODOLOGY.md` answers what may be
 claimed from the data. `docs/MECHANISMS.md` answers how each mechanism works.
@@ -63,7 +65,14 @@ flowchart TD
     HTML --> GUARD2
     GUARD2 --> DOC["docs/report.md<br/>docs/report.html"]
 
+    OUT --> SPLX["splunk_export.py<br/>pqc-splunk, ananke-splunk/1"]
+    SPLX --> GUARD3{"guard again, on every event"}
+    GUARD3 -->|"--out, for review"| BATCH[("exports/<br/>batch file, git-ignored")]
+    BATCH -->|"--send-file, guarded again"| HEC[("operator-named Splunk HEC<br/>https, verified, no redirect")]
+    GUARD3 -->|"--send"| HEC
+
     STORE -.->|"never"| OUT
+    HSJ -.->|"never"| SPLX
 ```
 
 ## Where each block is documented
@@ -86,6 +95,7 @@ flowchart TD
 | `keys.py` | Key management export to counts, wrapping and signing keys on separate clocks | `MECHANISMS.md` §10 |
 | `crosscheck.py` | Reported estate against the same operator's public CT footprint, asymmetric by design, counts only | `MECHANISMS.md` §11; `THREAT-MODEL.md`, A3 |
 | `build_report.py`, `html_report.py` | Rendered deliverables, passed through the guard again before they land on disk | `MECHANISMS.md` §13 |
+| `splunk_export.py` | Committed aggregates to Splunk HEC events, one sourcetype per artefact. Every event guarded alone before it is written or sent; verified https only, redirects refused, no retry | `SPLUNK.md`; `MECHANISMS.md` §14; `THREAT-MODEL.md`, B7 and A9 |
 
 The table lives here rather than in the diagram so a block cannot be renamed
 without its row going stale in review. Nothing yet checks that every module is
@@ -95,15 +105,21 @@ listed; that check is T27 in `TODO.md`.
 
 **Named network peers only.** In modality A the only host contacted is crt.sh.
 In modality D there is none. Modality B contacts hosts the allowlist declares
-and nothing else. Anything that adds a peer is an architectural change and
-belongs in `THREAT-MODEL.md` before it belongs in code.
+and nothing else. The Splunk export contacts the one collector the operator
+configures, and it is the only peer named by configuration rather than by
+code, so its transport refuses what it can refuse: plain http beyond loopback,
+an unverified certificate, a redirect, a token in the URL (`THREAT-MODEL.md`,
+B7). Anything that adds a peer is an architectural change and belongs in
+`THREAT-MODEL.md` before it belongs in code.
 
 **The store never reaches committed output.** Host-level records exist only
 under `data/raw/`, which is git-ignored. The path from store to
 `data/aggregates/` runs through counting and then through the guard. The one
 sanctioned read outside collection is the HTML horizon chart, which takes
 validity date pairs from the store and embeds them for a first-party estate
-only (`THREAT-MODEL.md`, B6 and A7).
+only (`THREAT-MODEL.md`, B6 and A7). The Splunk export reads
+`data/aggregates/` and nothing else, so it inherits this boundary instead of
+drawing one of its own.
 
 **A source, not a flag, decides the regime.** Provenance, modality and
 first-party status are properties of where the data came from. No command-line

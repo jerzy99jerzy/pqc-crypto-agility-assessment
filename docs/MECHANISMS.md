@@ -2,10 +2,12 @@
 
 Project codename: ANANKE.
 
-Version 2.0, 2026-11-15. Sections follow the pipeline in order. The six
-sections appended in sprints 9 to 13 (sources, sector labels, the decision
-layer, HTML rendering, the cross-check, the key inventory) now sit where they
-run, and module paths follow the `ananke` namespace introduced in v0.10.0.
+Version 2.1, 2026-11-29. Sections follow the pipeline in order. Section 14,
+the Splunk export, runs after reporting, so provenance end to end moves to 15.
+Version 2.0 (2026-11-15) put the six sections appended in sprints 9 to 13
+(sources, sector labels, the decision layer, HTML rendering, the cross-check,
+the key inventory) where they run, and moved module paths to the `ananke`
+namespace introduced in v0.10.0.
 
 How the pipeline works, mechanism by mechanism. `README.md` states the thesis
 and the scope; `METHODOLOGY.md` covers the epistemic labels and the reasoning
@@ -38,10 +40,12 @@ renamed, this table changes in the same commit.
 | `crosscheck` | `ananke/collectors/crosscheck.py` | 11 |
 | `detection/` | `detection/sigma/`, `detection/kql/`, `detection/spl/` | 12 |
 | `build_report`, `html_report` / `docs/report.md` | `ananke/reporting/` | 13 |
+| `splunk_export` / `pqc-splunk`, `Splunk HEC (operator-owned)` | `ananke/reporting/splunk_export.py` | 14 |
 
-The Runtime diagram shows the six `make` targets in execution order and the two
-points where a run halts itself: the rate-limited collection loop (section 3)
-and the fail-closed guard (section 6). Modality B, the key inventory, the
+The Runtime diagram shows the seven `make` targets in execution order and the
+two points where a run halts itself: the rate-limited collection loop (section
+3) and the fail-closed guard (section 6). The last target, the Splunk export,
+is optional and halts on the same guard. Modality B, the key inventory, the
 cross-check and the detection pack sit outside that main sequence.
 
 ---
@@ -490,7 +494,50 @@ and `make lint-limitations` fails when that list and the README registry
 disagree. Until 0.15.2 each renderer kept its own copy, and both still printed
 the flat at-rest claim the README had retracted in 0.13.0.
 
-## 14. Provenance, end to end
+## 14. Splunk export
+
+`ananke/reporting/splunk_export.py`, `detection/splunk/`
+
+`pqc-splunk` turns the committed aggregates into Splunk HTTP Event Collector
+events, so a SOC can read the assessment in the same place as its telemetry.
+One builder per artefact maps it to a fixed sourcetype: a sector aggregate,
+a score or a key inventory becomes one event per sector, the capability file one
+per library and version, the selection manifest and the cross-check one each,
+and every export ends with a run event that lists what was exported and what
+was skipped, and why. The handshake record is skipped by name (T1), and an
+artefact nobody has mapped is skipped as unmapped, so a new file in
+`data/aggregates/` is not exported by default.
+
+The guard runs on each envelope alone, envelope fields included, after every
+event is built and before any is written or sent. One failure stops the export
+whole, because a receiver cannot see which half of a half-export is missing.
+`--out` writes the exact request body to a file, atomically, so the owner of
+the receiving Splunk can read it first; `--send-file` reads it back and guards
+every line again, so an edit made after review is held to the same rule.
+
+The tri-states are flattened into three fields each, unknown included even when
+it is zero, and every counter key other than `True` and `False` counts as
+unknown. An event's `time` is its artefact's `generated_at`, so `_time` dates
+the assessment, not the export. The selection event carries 16-digit prefixes
+of the two hashes, as the report prints them, because the full values are
+admitted by the guard at their manifest paths only.
+
+The transport refuses rather than degrades: verified https, a private CA by
+bundle and never by switching verification off, plain http to loopback only,
+no credentials, query string or fragment in the URL, redirects refused, the
+response body unread, no retry. A partial delivery names how many batches
+arrived before the one that failed. `--check` reads the health endpoint
+without the token. `docs/SPLUNK.md` is the operator's guide and holds the
+field contract, `ananke-splunk/1`, which `tests/test_sprint16.py` pins per
+sourcetype.
+
+The dashboard in `detection/splunk/` and the two searches over the export in
+`detection/spl/` are tested for shape only: five searches on open, none
+refreshing, every vulnerable-key count shown with its unknown count, and only
+`ananke:*` sourcetypes of the contract's schema read. Whether Splunk extracts
+and renders them as intended is `[inference]` until T29.
+
+## 15. Provenance, end to end
 
 Five labels, carried in the emitted records rather than only in prose:
 `[measured]` read from a certificate, handshake or log without interpretation ·

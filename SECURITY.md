@@ -41,7 +41,12 @@ promises above, and anything that makes the measurement lie.
   filenames, error strings and log lines all reach output paths.
 - Any way to make the pipeline contact a third-party host. Modality A sends
   packets to `crt.sh` only; the active probe is restricted to hosts declared
-  `self` or `reference` in the allowlist.
+  `self` or `reference` in the allowlist; the Splunk export sends to the one
+  collector the operator configures.
+- Any way to make `pqc-splunk` send an event the guard would refuse, send
+  without verifying the certificate, follow a redirect, or place the token
+  anywhere but the Authorization header: a URL, a log line, an error message, a
+  file it writes.
 - Any way to make a sector bucket below the minimum size be emitted while the
   estate is not first party.
 - Silent metric distortion: an unrecognised algorithm resolving to `False`
@@ -66,6 +71,8 @@ promises above, and anything that makes the measurement lie.
 - The absence of authentication. There is none by design; this is a local CLI.
 - Rate-limit avoidance against `crt.sh`. The limiter exists to be a good
   citizen, not to be a control.
+- A collector URL the operator set wrongly. The export sends where it is
+  configured to, over verified TLS (`docs/THREAT-MODEL.md`, A9).
 - Detection-rule false positives or negatives. Those are correctness issues;
   open a normal issue.
 

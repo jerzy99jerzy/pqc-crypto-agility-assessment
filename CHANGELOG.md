@@ -3,6 +3,63 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.16.0] - 2026-11-29
+
+The assessment can be exported to Splunk. No aggregate, score or report text
+changed.
+
+### Added
+- **The assessment reached a SOC only as a markdown file.** The detection pack
+  asks its questions in the SOC's Splunk, and the answers this pipeline
+  produces never got there. `pqc-splunk` exports the committed aggregates as
+  HTTP Event Collector events, one fixed sourcetype per artefact, under the
+  contract `ananke-splunk/1` (`docs/SPLUNK.md`). It reads `data/aggregates/`
+  and nothing else, passes every event through the structural guard on its own,
+  and stops whole on one failure. The handshake record is not exported (T1).
+- A review path for a Splunk that belongs to somebody else: `--out` writes the
+  exact request body, and `--send-file` guards every line again before sending,
+  so an edit made after review is held to the same rule.
+- A transport that refuses instead of degrading: verified https, a private CA
+  by bundle and no switch that turns verification off, plain http to loopback
+  only, no credentials or query string in the URL, redirects refused, response
+  body unread, no retry. `--check` reads the health endpoint without the token.
+  The token comes from a file readable by its owner only or from the
+  environment, is refused rather than trimmed, and is named by its length.
+- `detection/splunk/ananke_assessment_dashboard.xml` and two searches over the
+  export: five searches dispatched on open, none refreshing, every count of
+  vulnerable keys beside its unknown count. `make splunk-export`; `exports/` is
+  git-ignored.
+- The documents a new network peer requires: `THREAT-MODEL.md` 2.2 with the
+  token as an asset, boundary B7 and adversary A9; the peer invariant in
+  `ARCHITECTURE.md` 1.2; `MECHANISMS.md` section 14; a `DECISIONS.md` entry for
+  aggregates only and no off-switches; Stage 7 in the README; T29. The
+  export is the first artefact another system consumes, so the contract-check
+  row in section 14 of `ENGINEERING.md` now names the tests that hold it.
+- `help.splunk.com` joins the prose citation allowlist, for the HEC and field
+  extraction pages `docs/SPLUNK.md` cites.
+
+### Known limits
+- Nothing on the Splunk side has been observed: field extraction, the health
+  endpoint's answer without a token, the dashboard's rendering, search cost.
+  All `[inference]` until T29.
+- On the committed aggregates the export carries two events, the selection and
+  the run, because no sector cleared the minimum bucket.
+
+### Verified
+- `make verify`: 385 passed, coverage 82.83%, `splunk_export.py` at 90%.
+  `tests/test_sprint16.py` holds 60 tests, and fails at collection against
+  0.15.8, where the module does not exist.
+- The transport tests run a real TLS server on loopback with a CA generated
+  per run. Negative controls fail as intended: the same server without the CA
+  bundle, a redirect, an edited review file, a refresh attribute on the
+  dashboard form.
+- The README's Stage 7 blocks run as pasted, in bash 5.2 and zsh 5.9, against
+  that server: the health request carries no Authorization header, the posted
+  body equals the reviewed file, and the token appears in no output. Five of the
+  60 tests need zsh and skip where it is absent. Without `IFS=`, `read` in both
+  shells trimmed a pasted token's stray spaces and wrote the trimmed value; the
+  blocks use `IFS= read`, and a test pins the refusal.
+
 ## [0.15.8] - 2026-11-29
 
 The repository brought to the standard its sibling repositories carry. No

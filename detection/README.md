@@ -24,6 +24,13 @@ deployment error, not a tuning problem.
 | `spl/x509_vulnerable_key_beyond_milestone.spl` | Which observed certificates have no renewal scheduled before the milestone? |
 | `spl/crypto_library_pqc_capability.spl` | Can the fleet's crypto stack negotiate a hybrid group at all? |
 | `spl/tls_migration_burndown.spl` | Is the hybrid share moving, and fast enough? |
+| `spl/ananke_sector_readiness.spl` | Per sector, what does the latest assessment place on each side of the decision split, and what could it not classify? |
+| `spl/ananke_intervention_trend.spl` | Does the out-of-cycle work shrink between assessments? |
+| `splunk/ananke_assessment_dashboard.xml` | The two questions above plus keys, capability and the last export, on one page |
+
+The last three read the export `pqc-splunk` writes (`docs/SPLUNK.md`), not
+telemetry, so they work before any sensor is deployed and put the assessment
+next to the telemetry searches above it.
 
 ## Validation status
 
@@ -39,8 +46,11 @@ have is worse than no rule pack.
 | `DeviceTvmCertificateInfo` / `DeviceTvmSoftwareInventory` columns | `[inference]` from documentation, not run against a tenant here |
 | Application Gateway log field suffixes | `[inference]` differs between diagnostics collection modes |
 | Azure Resource Graph key properties | `[inference]` from the ARM representation |
-| SPL structural discipline | `[measured]` 4/4 pass `make lint-spl`: every search declares its question, its source assumption and its validation status; the milestone is a macro, not a retyped date; and no search filters on `="true"` in a way that would drop the `unknown` state |
+| SPL structural discipline | `[measured]` 6/6 pass `make lint-spl`: every search declares its question, its source assumption and its validation status; the milestone is a macro, not a retyped date; and no search filters on `="true"` in a way that would drop the `unknown` state |
 | Splunk field names (`zeek:ssl`, `zeek:x509`, package inventory) | `[inference]` from Zeek and Splunk documentation, not run against an indexer |
+| Export event shape (`ananke:*`, `ananke-splunk/1`) | `[measured]` pinned field by field per sourcetype in `tests/test_sprint16.py`, and delivered to a loopback TLS server in the same tests |
+| Dashboard shape | `[measured]` 5 searches dispatched on open and 4 post-processes, none refreshing, counted from the XML. `tests/test_sprint16.py` holds it to at most 6 and none refreshing, every count of vulnerable keys shown with its unknown count, and only `ananke:*` sourcetypes of the contract's schema read |
+| Export searches and dashboard in a live Splunk | `[inference]` field extraction, rendering and search cost not observed until the export has run against a real indexer (T29) |
 | Search cost at real telemetry volume | `[unknown]` unmeasured. A correct search that is unaffordable to schedule is not deployable content, and this cannot be answered without a live instance |
 
 Everything marked `[inference]` needs one `getschema` or one sample event

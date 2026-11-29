@@ -162,3 +162,32 @@ it was ever weighed.
 **What would change this.** A buyer for whom self-hosting is the blocker, plus a
 design where raw records stay on their side and only aggregates cross the
 boundary. The second condition is not optional.
+
+---
+
+## The Splunk export carries aggregates only, with no off-switches
+
+Date: 2026-11-29. Status: accepted
+
+**Decision.** `pqc-splunk` exports what `data/aggregates/` holds to an HTTP
+Event Collector, one JSON event per count. It never exports a per-host record,
+for a first-party estate either. It has no switch that turns certificate
+verification off, follows no redirect and retries nothing.
+
+**Reasoning.** Per-host events for a first-party estate were the option a SOC
+would find most useful, since they join against its own asset records. They
+would also make the export a second path from the raw store to a network peer,
+after a chart that is gated to first party and never leaves the machine. The
+aggregate boundary is the one the repository already enforces, and the client
+can build host-level views locally from their own stores, as the cross-check
+does. A Splunk app or a forwarder watching `exports/` was rejected because it
+needs install rights on the receiving side and turns a reviewed file into a
+tailed one; HEC needs a token and a port. A verification switch would be used
+once in an emergency and then never removed, so a private CA is named by
+bundle. A retry would re-send the token down a path that has just failed, and
+the searches de-duplicate a re-run.
+
+**What would change this.** A client who needs host-level posture in their own
+Splunk, under a data flow that keeps the records on their side. That is the
+tool running on their machine against their store, a deployment rather than a
+flag here. For retries: a receiver that routinely sheds load with 429.
