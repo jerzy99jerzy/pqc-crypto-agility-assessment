@@ -3,6 +3,61 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.17.0] - 2026-12-20
+
+A host the run failed to read is counted apart from a host without a
+certificate, and the collector keeps each host's issuance history for the
+cadence metric. No committed aggregate changed.
+
+### Fixed
+- **A failed crt.sh query read as a host without a certificate.** The aggregate
+  had `hosts_observed` and `hosts_with_certificate` and nothing between them, so
+  a host whose query failed after its retries counted like a host for which CT
+  holds no certificate. On the 2026-08-06 run nine of twelve education hosts
+  sat in that gap (T20). Each host record now carries `collection_status`, and
+  each sector counts `hosts_without_certificate` and `hosts_not_collected`. The
+  three counts add up to `hosts_observed`, and the minimum bucket still counts
+  hosts with a certificate only. A record written by an earlier version is read
+  as not collected when it holds errors and no parsed certificate.
+- **An empty or non-JSON answer from crt.sh came back as an empty list.** Under
+  load crt.sh can answer with an HTML error page, or with nothing, and a status
+  of 200. `search` returned `[]` for both, so the record carried no error at
+  all. Both, and JSON that is not a list, now raise `CrtShResponseError`, and
+  the host is marked not collected.
+- **A rerun skipped every failed host for seven days.** Store freshness read the
+  file's age alone, so a host written with an error stayed fresh for the whole
+  TTL and no rerun could close the gap. A record marked not collected is never
+  fresh.
+- **A supplied file with no readable certificate counted as a host without
+  one.** `LocalPemSource` marks such a record not collected, with the reason.
+
+### Added
+- Issuance history. One query per host returns expired entries as well. The
+  collector fetches only the current ones, as before, and stores every issuance
+  once per serial as `not_before`, `not_after`, `entry_timestamp`, serial and
+  issuing CA id, the 500 most recent per host (`--history-limit`). The cadence
+  metric (T31) reads these dates, so no past certificate is fetched.
+  `--no-history` restores the query of 0.16.1: current entries only, and no
+  history. The history stays in the raw store.
+- The collection log ends with the number of hosts written and the number not
+  collected.
+- Both report formats show, per sector, the hosts without a certificate and the
+  hosts not collected. The markdown report prints "not recorded" for an
+  aggregate written before this release.
+
+### Known limits
+- The `ananke:sector` export event carries neither new count. The contract
+  `ananke-splunk/1` and the lab readings of T29 stay as they are until T30.
+- Nothing computes the cadence metric yet (T31).
+- The 2026-08-06 aggregate predates the split and keeps one number.
+
+### Verified
+- `make verify` clean: 436 passed, coverage 83.70% (0.16.1: 419 passed,
+  82.86%).
+- All 17 tests in `tests/test_sprint17.py` fail against 0.16.1.
+- `docs/report.md` regenerated and unchanged, because no committed sector
+  clears the minimum.
+
 ## [0.16.1] - 2026-12-20
 
 The documents say where each claim comes from in the sentence that carries it.

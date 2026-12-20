@@ -18,15 +18,6 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Defects and gaps that affect the numbers
 
-### T20 Distinguish "no certificate in CT" from "host not collected"
-- Status: `ready`
-- Nine of twelve education hosts in the field run produced no certificate. The
-  aggregate cannot say whether CT holds nothing for them or the run never
-  finished asking, and only the first is a finding.
-- Acceptance test: the aggregate reports `hosts_not_collected` separately from
-  `hosts_without_certificate`, a collection error marks the host as not
-  collected, and a test covers a partial run.
-
 ### T21 Sensitivity of classification rule order
 - Status: `ready`
 - First match wins, and on a sector of 8 hosts one colliding domain is 12.5% of
@@ -167,8 +158,11 @@ Finished items move to the list at the end with the release they landed in.
   rather than dropped, and no alias or friendly name reaches the output.
 
 ### T23 Complete the field run across every selected sector
-- Status: `ready` after T20
+- Status: `ready`
 - The 2026-08-06 run produced records for education only, one sector of nine.
+  From 0.17.0 a run keeps each host's issuance history by default, which T31
+  reads, and a rerun asks again for every host the previous run did not
+  collect.
 - Acceptance test: all selected sectors collected under `tee`, the log kept
   under `runs/`, and the run recorded in `docs/FIELD-RUN.md` with the same
   structure as the first.
@@ -186,6 +180,26 @@ Finished items move to the list at the end with the release they landed in.
   and neither report format reads them.
 - Acceptance test: both reports render the two outputs when present and state
   "not present" when absent, and a test covers each case.
+
+### T30 Export the two new host counts to Splunk
+- Status: `ready`
+- From 0.17.0 the sector aggregate counts `hosts_without_certificate` and
+  `hosts_not_collected`, and the `ananke:sector` event carries neither, because
+  the contract `ananke-splunk/1` was pinned before they existed and the lab
+  readings of T29 are taken against it.
+- Acceptance test: both counts in the `ananke:sector` event, the contract table
+  in `docs/SPLUNK.md` and the pinned field set in `tests/test_sprint16.py`
+  updated together, and the dashboard's sector table showing them.
+
+### T31 Compute the cadence metric from issuance history
+- Status: `ready` after T23
+- `docs/ROTATION-CADENCE.md` defines the metric; from 0.17.0 the raw store keeps
+  what it reads. Nothing computes it yet.
+- Acceptance test: a per-sector count of names in each cadence class, with the
+  interval, its dispersion and the gaps measured relative to the validity
+  ceiling in force at each issuance, guarded like every other count and
+  suppressed under the same minimum; a test on a synthetic history that crosses
+  the March 2026 ceiling change.
 
 ### T27 Make the architecture block index executable
 - Status: `ready`
@@ -221,6 +235,10 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Collection status: a host the run failed to read is counted as not collected,
+  apart from a host with no current certificate in CT; crt.sh answers that are
+  not a list raise; a rerun asks again for hosts not collected. Issuance
+  history kept per host for the cadence metric (T20, 0.17.0)
 - Public prose: documents, detection headers, comments and both report formats
   say where a claim comes from in the sentence, with no bracketed labels; the
   prose lint fails on one anywhere in the tree, and a test holds the README's
