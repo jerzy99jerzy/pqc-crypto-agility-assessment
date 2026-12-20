@@ -2,8 +2,9 @@
 
 Project codename: ANANKE.
 
-Version 1.0, 2026-11-29. `pqc-splunk`, implemented in
-`ananke/reporting/splunk_export.py`.
+Version 1.1, 2026-12-20: what rests on Splunk's documentation is said in the
+sentence, and the provenance column shows field values. Version 1.0
+(2026-11-29): `pqc-splunk`, implemented in `ananke/reporting/splunk_export.py`.
 
 `pqc-splunk` puts the assessment itself into Splunk, beside the telemetry the
 SPL pack in `detection/spl/` searches. It reads `data/aggregates/` and nothing
@@ -12,20 +13,23 @@ sector counts, scores, key and capability counts, and the selection manifest.
 Every event passes the structural disclosure guard on its own before anything
 is written or sent, and one failing event stops the export whole.
 
-Everything below that describes Splunk's side is `[inference]` from Splunk's
-documentation until the export has run against a live indexer (T29).
+Everything below about Splunk's side comes from Splunk's documentation. None of
+it has been observed on a live indexer yet (T29).
 
 ## What is exported
 
-| Artefact | Written by | Sourcetype | Events | Provenance |
+The last column is the value of the `provenance` field the events carry, with
+the values of the narrower provenance fields where an artefact has them.
+
+| Artefact | Written by | Sourcetype | Events | `provenance` |
 | --- | --- | --- | --- | --- |
-| `selection_manifest.json` | `pqc-select` | `ananke:selection` | 1 | measured; the sampling bias note is an inference |
-| `sectors.json` | `pqc-collect` | `ananke:sector` | 1 per sector | measured, or reported for a first-party estate |
-| `hndl_sector_scores.json` | `pqc-score` | `ananke:score` | 1 per sector | inference; the sector horizon is an assumption |
-| `key_inventory.json` | `pqc-keys` | `ananke:keys` | 1 per sector | reported |
-| `estate_completeness.json` | `pqc-crosscheck` | `ananke:crosscheck` | 1 | measured |
-| `pqc_capability.json` | `pqc-capability` | `ananke:capability` | 1 per library and version | measured; the verdict is an inference |
-| every export | `pqc-splunk` | `ananke:run` | 1 | measured |
+| `selection_manifest.json` | `pqc-select` | `ananke:selection` | 1 | `measured`; `bias_provenance` is `inference` |
+| `sectors.json` | `pqc-collect` | `ananke:sector` | 1 per sector | `measured`, or `reported` for a first-party estate |
+| `hndl_sector_scores.json` | `pqc-score` | `ananke:score` | 1 per sector | `inference`; `horizon_provenance` is `assumption` |
+| `key_inventory.json` | `pqc-keys` | `ananke:keys` | 1 per sector | `reported` |
+| `estate_completeness.json` | `pqc-crosscheck` | `ananke:crosscheck` | 1 | `measured` |
+| `pqc_capability.json` | `pqc-capability` | `ananke:capability` | 1 per library and version | `measured`; `interpretation_provenance` is `inference` |
+| every export | `pqc-splunk` | `ananke:run` | 1 | `measured` |
 
 Not exported, and named in the run event's `skipped` list:
 
@@ -105,8 +109,9 @@ any access is refused.
 - **Re-exporting is safe to de-duplicate.** The same aggregate exported twice
   arrives twice with two `export_id` values and the same `artifact` and
   `artifact_generated_at`. The shipped searches keep the latest event per
-  sector and modality, per week in the trend; a search that counts across exports de-duplicates on `artifact`,
-  `artifact_generated_at` and `sector`, or `library` and `version`.
+  sector and modality, per week in the trend; a search that counts across
+  exports de-duplicates on `artifact`, `artifact_generated_at` and `sector`, or
+  `library` and `version`.
 
 ## The contract, `ananke-splunk/1`
 
@@ -150,9 +155,9 @@ Each rule is a refusal, with no weaker mode to fall back to.
   trusted through `ANANKE_HEC_CA_BUNDLE`, and the bundle then replaces the
   system trust store for the run instead of adding to it, which also shuts out
   an interception CA the system store may hold (`THREAT-MODEL.md`, A9). Python's
-  `ssl` module reads OpenSSL's trust files, not the macOS Keychain, so a CA
-  trusted in Keychain Access still needs the bundle `[inference]`. Nothing turns
-  verification off.
+  `ssl` module reads OpenSSL's trust files and not the macOS Keychain, so by our
+  reading a CA trusted in Keychain Access still needs the bundle; nobody has
+  tried it on a Mac yet. Nothing turns verification off.
 - The token travels in an `Authorization: Splunk` header. A URL with a query
   string, a fragment or credentials is refused, which refuses the collector's
   query-string authorisation as well.
@@ -163,8 +168,8 @@ Each rule is a refusal, with no weaker mode to fall back to.
 - No retry. A failed batch is exit code 4 and names how many batches were
   delivered before it; the next run re-sends everything, and the searches
   de-duplicate.
-- Batches stay under 512 KiB and 500 events, a size chosen without reading a
-  receiver's limit `[assumption]`; requests time out after 30 seconds.
+- Batches stay under 512 KiB and 500 events. The size is an assumption, chosen
+  without reading a receiver's limit. Requests time out after 30 seconds.
 
 On a refused batch the error names the status and the first thing to check,
 following the table the collector documents
@@ -189,8 +194,9 @@ collector refuses. A new sender meets the default-deny firewall before it meets
 the token, so the check that needs no credential runs first.
 
 That page does not say whether the health endpoint needs a token. If it does,
-the answer reads "health refused with HTTP 401" and exits 4, with the route and
-the certificate already proven by the fact of the answer `[inference]` (T29).
+the answer reads "health refused with HTTP 401" and exits 4. An answer of any
+kind would still show that the route and the certificate work, which the first
+live run is to confirm (T29).
 
 ## Searches and the dashboard
 

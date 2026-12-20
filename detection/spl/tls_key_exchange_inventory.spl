@@ -1,18 +1,18 @@
 * Question: how much external TLS still negotiates classical-only key
 * agreement, and how much already negotiates a hybrid group?
 *
-* This is one search, not two, because the numerator and the denominator have
-* to come from the same filter or the ratio is meaningless. Splitting them into
-* separate saved searches is the most common way this metric goes wrong.
+* One search computes both, because the numerator and the denominator have to
+* come from the same filter for the ratio to mean anything. Splitting them into
+* two saved searches is the most common way this metric goes wrong.
 *
 * Source: Zeek/Corelight ssl.log via the Splunk_TA_zeek or Corelight TA.
 * Adjust index and sourcetype to the local deployment.
 *
-* Not an alert. Schedule daily, feed a dashboard or summary index. Routing this
-* to an analyst queue is a deployment error.
+* Schedule it daily into a dashboard or a summary index. Routing it to an
+* analyst queue is a deployment error.
 *
-* Validation status: [inference] - field names from Zeek documentation, not
-* verified against a live indexer. See detection/README.md.
+* Validation status: field names come from Zeek documentation; not run against
+* a live indexer. See detection/README.md.
 
 index=zeek sourcetype=zeek:ssl earliest=-1d@d latest=@d
 | eval curve=coalesce(curve, cipher_suite_curve, "unknown")

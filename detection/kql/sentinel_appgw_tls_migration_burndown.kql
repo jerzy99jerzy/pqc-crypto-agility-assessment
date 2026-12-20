@@ -2,17 +2,16 @@
 //
 // Tables: AGWAccessLogs (resource-specific) or AzureDiagnostics with
 // Category == "ApplicationGatewayAccessLog" (legacy Azure Diagnostics mode).
-// Schema status: [inference] field names differ between the two collection
-// modes; the legacy variant suffixes types (sslCipher_s, sslProtocol_s).
-// Confirm which mode the workspace uses before scheduling this.
+// Schema status: not run against a live workspace. Field names differ between
+// the two collection modes; the legacy variant suffixes types (sslCipher_s,
+// sslProtocol_s). Confirm which mode the workspace uses before scheduling this.
 //
-// Caveat that has to travel with the output: the access log records the
+// A caveat that has to travel with the output: the access log records the
 // negotiated cipher suite and protocol version. TLS 1.3 cipher suites do not
-// encode the key exchange group, so this query measures protocol and symmetric
-// suite posture, and only indirectly the key agreement. It is a useful
-// weekly trend for a public entry point; it is not evidence of key-exchange
-// PQC readiness. That distinction is exactly the one most vendor dashboards
-// blur.
+// encode the key exchange group, so this query tracks protocol and symmetric
+// suite posture, and the key agreement only indirectly. It is a useful weekly
+// trend for a public entry point, and it is no evidence of PQC readiness in
+// the key exchange.
 
 let window = 30d;
 AzureDiagnostics

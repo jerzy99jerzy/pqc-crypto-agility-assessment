@@ -277,15 +277,14 @@ def _finalise(inventory, cfg, rows_total, rows_matched, devices, buckets, unmatc
         "verdict_summary_by_device_occurrence": dict(device_summary),
         "findings": findings,
         "caveat": (
-            "Capability is a precondition, not a measurement of behaviour. A host "
+            "Capability is a precondition for hybrid key agreement. A host "
             "running a capable library may still negotiate a classical group "
             "because of policy, middleboxes or a peer that does not offer one. "
             "Pair this with the negotiation rules in detection/sigma/."
         ),
         "unknown_note": (
-            "Rows resolved as unknown are not evidence of absence. They are "
-            "thresholds nobody has verified yet, and they stay visible rather "
-            "than being folded into not_capable."
+            "A row resolved as unknown has a threshold nobody has verified "
+            "yet. It stays visible and is never folded into not_capable."
         ),
     }
     assert_no_host_identifiers(payload)

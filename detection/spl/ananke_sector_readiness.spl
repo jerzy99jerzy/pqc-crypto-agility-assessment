@@ -2,15 +2,15 @@
 * place on each side of the decision split, and how many keys could it not
 * classify?
 *
-* Reads the export `pqc-splunk` writes (docs/SPLUNK.md), not telemetry: one
-* event per sector per export, the latest export winning. The unknown count is
-* a column of its own and is never folded into either verdict, so a share of
-* vulnerable keys is read next to the share nobody could classify.
+* Reads the events `pqc-splunk` writes (docs/SPLUNK.md): one event per sector
+* per export, the latest export winning. The unknown count has a column of its
+* own and is never folded into either verdict, so the share of vulnerable keys
+* is read next to the share nobody could classify.
 *
 * Source: the index that receives the pqc-splunk export, sourcetype
 * ananke:sector, schema ananke-splunk/1. Adjust the index to the deployment.
-* Validation status: [inference] - the event shape is pinned by
-* tests/test_sprint16.py; the search has not run against a live indexer (T29).
+* Validation status: tests/test_sprint16.py pins the event shape; the search
+* has not run against a live indexer yet (T29).
 
 index=pqc sourcetype=ananke:sector schema="ananke-splunk/1" earliest=-90d@d
 | dedup sector modality sortby -_time

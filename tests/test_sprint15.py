@@ -189,10 +189,6 @@ EM_DASH = chr(0x2014)  # built from its code point, so this file passes the lint
 TICK = "`"
 
 
-def _span(label: str) -> str:
-    return TICK + "[" + label + "]" + TICK
-
-
 def test_em_dash_and_the_escapes_that_render_one_fail_the_prose_lint():
     """By 0.15.1 the tree held 28, one in the heading of every sector section of
     the HTML report. An escape counts because the reports are not tracked."""
@@ -203,42 +199,6 @@ def test_em_dash_and_the_escapes_that_render_one_fail_the_prose_lint():
         assert lint.em_dash_failures({"r.py": f'x = "{escape}"'}), escape
     # The rule is the em-dash. A hyphen and an en-dash are ordinary punctuation.
     assert lint.em_dash_failures({"a.md": "pp. 3-5, 2020" + chr(0x2013) + "2026"}) == []
-
-
-def test_a_label_outside_the_closed_set_fails_the_prose_lint():
-    """Three documents stated the label set differently until 0.15.3."""
-    import tests.lint_prose as lint
-
-    good = " ".join(_span(x) for x in (
-        "measured", "not found, which is weak evidence of absence",
-        "measured, verified 2026-08-06", "unknown"))
-    assert lint.label_failures({"a.md": good, "b.py": good}) == []
-    assert lint.label_failures({"b.py": _span("estimated")}), "not in the set"
-    assert lint.label_failures({"a.md": _span("Measured")}), "case is part of the label"
-    assert lint.label_failures({"a.md": "the figure [guess] stands"}), "bare, in markdown"
-
-
-def test_links_checkboxes_headings_and_code_are_not_labels():
-    """The bare form is checked in markdown only, and only where it can be
-    nothing else."""
-    import tests.lint_prose as lint
-
-    text = ("[a link](https://github.com/x), [text][ref] and ![alt](a.png)\n"
-            "- [x] done\n- [ ] open\n"
-            "## [Unreleased]\n"
-            "```\nif seen[label]: pass\n```\n")
-    assert lint.label_failures({"a.md": text}) == []
-    assert lint.label_failures({"a.py": "seen[label] = [guess]"}) == []
-
-
-def test_readme_states_the_label_set_the_lint_enforces():
-    """The set is written once, in the README's Provenance convention, and the
-    lint's copy is held to it."""
-    import tests.lint_prose as lint
-
-    readme = (lint.ROOT / "README.md").read_text(encoding="utf-8")
-    section = readme.split("## Provenance convention", 1)[1].split("\n## ", 1)[0]
-    assert {m.group(1) for m in lint.SPAN_LABEL_RE.finditer(section)} == lint.VOCABULARY
 
 
 def test_an_allowlist_entry_no_document_needs_fails_the_prose_lint():

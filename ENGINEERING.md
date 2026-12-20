@@ -9,8 +9,11 @@ be understood is not yet a rule, and the defects below are described by their
 class so they can be recognised in a tree that has never heard of the ones they
 were first found in.
 
-The 1.5 edition merges 1.4 with five rules that one repository carried as a
-local revision of the 1.0 text: a check that cannot fail is not a check
+This copy carries the 1.5 text with a wording pass on 2026-12-20 that changed
+no rule in sections 0 to 13: stock words and the measurement vocabulary went,
+and section 14 records where this repository now states provenance. The 1.5
+edition merged 1.4 with five rules that one repository carried as a local
+revision of the 1.0 text: a check that cannot fail is not a check
 (section 2), and in section 8, generated text is documentation, a diagram is a
 claim about the tree, cite with a link, and a writing rule a machine can check
 belongs in the gate. Section 14 is the one part that is not portable: it lists
@@ -158,8 +161,8 @@ first, was written down, and was broken by the next person who had not read
 the file it was written in. Writing it down is step one of two.
 
 **Coverage is a floor, not a target.** Set it in `pyproject.toml`, at roughly
-the current level minus a few points, and raise it when a sprint genuinely
-raises coverage. A target invites tests written for the number; a floor only
+the current level minus a few points, and raise it when a sprint raises
+coverage. A target invites tests written for the number; a floor only
 prevents regression.
 
 **A check that cannot fail is not a check.** Two shapes produce one: a test
@@ -252,9 +255,9 @@ and still not free.
 about detection queries, where a search that returns the right answer and costs
 a fortune to schedule is not deployable content, but it generalises: a pipeline
 run that takes six hours, a report that is forty megabytes, a check that adds
-two minutes to every commit. Cost is a property of the deliverable, and it
-should be measured before the thing is called done rather than discovered by the
-person paying for it.
+two minutes to every commit. Cost is a property of the deliverable: find it
+before the thing is called done, so the person paying for it does not have
+to.
 
 ### Hygiene jobs (no interpreter needed)
 
@@ -346,8 +349,8 @@ the repository with no data of their own.
 
 ## 4. Provenance and the tri-state
 
-**Four labels on every load-bearing claim**, in code, in output records and in
-generated documents:
+**Four labels on every claim a conclusion depends on**, in code, in output
+records and in generated documents:
 
 | Label | Means |
 | --- | --- |
@@ -364,7 +367,7 @@ inputs.
 **Unknown is never the safe state.** An unrecognised algorithm, an unresolvable
 version, an absent threshold: all resolve to `None` and are reported as
 unknown. Returning `False` inflates the flattering number silently, which is
-the single worst failure mode for any tool whose product is a measurement. This
+the worst failure mode for any tool whose product is a count. This
 shipped once and is now checked on every new input path, because it recurs by
 default: `False` is what a naive implementation returns.
 
@@ -381,15 +384,15 @@ lines that also name something in backticks, and resolve each name against the
 tree. Run it whenever a task closes. It found five wrong sentences across two
 passes of a repository that is otherwise careful about its own gaps.
 
-**A span, a count or an ordinal is a measurement and gets counted, not
-recalled.** "Twenty-three releases late", "the fourth instance", "thirty-one
-documents": each of these is one command against the changelog, the register or
-the filesystem, and each has been written from a sense of how long ago
-something felt instead. It happened most recently in a release whose own
-subject was a check against citing what cannot be verified, which is the useful
-part of the story: a control covers a shape, not a subject, and a number
-spelled in words falls outside every pattern a linter can hold. Write the
-command that produced the figure beside the figure.
+**A span, a count or an ordinal is counted by a command, never recalled.**
+"Twenty-three releases late", "the fourth instance", "thirty-one documents":
+each of these is one command against the changelog, the register or the
+filesystem, and each has been written from a sense of how long ago something
+felt instead. It happened most recently in a release whose own subject was a
+check against citing what cannot be verified, which is the useful part of the
+story: a control covers a shape, not a subject, and a number spelled in words
+falls outside every pattern a linter can hold. Write the command that produced
+the figure beside the figure.
 
 ---
 
@@ -418,7 +421,7 @@ next decision.
 **Amend release criteria in the same commit that meets them.** A criterion that
 moves because it turned out to be inconvenient is a scope change and gets
 recorded as one, with its reason. Quietly editing it is how a project starts
-adjusting the measurement to flatter the result.
+adjusting its own numbers to flatter the result.
 
 ---
 
@@ -460,7 +463,7 @@ a reader what to check in their own code.
 **Never move a published tag.** A tag describing code that has not changed is
 correct even when the surrounding metadata is not. Cut a patch release instead
 and say in the changelog what happened. This came up twice; both times the
-patch was cheaper and more honest than the rewrite.
+patch was cheaper than the rewrite and left the published record intact.
 
 **Build artefacts from the tag, not from `HEAD`.** `rm -rf dist build
 *.egg-info` before `python -m build`, and check `ls dist` shows only the
@@ -558,14 +561,14 @@ character longer. Mermaid is text, so it diffs; it is rendered by the forge, so
 it survives a rename; and it is the same notation in every document, so a
 reader learns it once.
 
-The rule needs a reader or it is a preference. `tests/lint_mermaid.py` fails
-on any non-mermaid code block containing a bare arrow that is not a shell
-command. The heuristic is deliberately narrow and its false positives are
-cheap: making the block mermaid is what the rule asked for anyway. Added after
-a deployment diagram shipped as ASCII art into a repository where four
-documents already used mermaid. The convention existed and lived only in the
-files that happened to follow it, which is not a convention, it is a
-coincidence with a good reputation.
+The rule needs a reader or it is a preference. `tests/lint_mermaid.py` fails on
+any non-mermaid code block containing a bare arrow that is not a shell command.
+The heuristic is narrow, and its false positives are cheap: making the block
+mermaid is what the rule asked for anyway. Added after a deployment diagram
+shipped as ASCII art into a repository where four documents already used
+mermaid. The convention existed and lived only in the files that happened to
+follow it, which is not a convention, it is a coincidence with a good
+reputation.
 
 **Mermaid diagrams: no semicolons inside statements.** `;` is a statement
 separator, and a diagram that fails to parse is invisible to every local check
@@ -637,7 +640,8 @@ produces several releases and no external step, name that at the end rather than
 counting it as a good day.
 
 **Stop at a coherent state, not at exhaustion.** A repository at a tag with a
-green pipeline and an honest changelog can be left for a week. One with a
+green pipeline and a changelog that names every defect can be left for a
+week. One with a
 half-applied patch cannot, and the next session starts by reconstructing state
 instead of doing work.
 
@@ -794,6 +798,7 @@ repository replaces it with that repository's own list, or deletes it.
 | Squash is the only merge (section 2) | Rebase merge. The version bump is its own commit, touching only `pyproject.toml`, and squash is refused on a pull request that carries one | The log reads as a version ledger: `git show <tag>` is a one-line diff, and a squash fuses the bump into the feature commits |
 | The administrator bypass stays on, documented (section 2) | The release procedure sets `enforce_admins` | On a repository with one committer, a protection that committer can bypass protects nothing. Whether the forge holds the setting today is not checked from the repository |
 | One version scheme across repositories; four segments, the last for documents only, has held up (section 12) | Three-segment semver: a sprint is a MINOR release, a fix or a document-only change a PATCH | Published tags from v0.5.0 to the current release follow it, and changing the scheme changes what each of them means to a reader |
+| Labels on every claim a conclusion depends on, in code, in output records and in generated documents (section 4) | Provenance is a field: every output record and every export event carries it, and the README lists its values. Documents, comments, detection headers and both report formats say in the sentence what a claim rests on, with the command or the source next to it, and `tests/lint_prose.py` fails on a bracketed label anywhere in the tree | The repository is public, and the labels came from the maintainer's working notes: they asked a reader to trust a tag the reader could not check, and the client's report opened with a legend for decoding them. Since 0.16.1. Whether section 4 changes for every repository is open |
 | `todo-index`, `contract-check` and `lint-mermaid` in the gate (section 2) | Not in the gate | The mermaid semicolon rule is pinned by `test_no_statement_separator_inside_a_mermaid_label` since 0.10.1. No document draws a diagram outside mermaid; the README's repository map is a file listing, parsed by `tests/lint_layout.py`, and since 0.15.8 carries no arrows. `TODO.md` has no summary for an index to disagree with. The first artefact another system consumes, the Splunk export of 0.16.0, is held to its shape inside `make test`: `tests/test_sprint16.py` pins each sourcetype's fields and holds `docs/SPLUNK.md` to the events, so a `contract-check` target would run the same assertions twice |
 
 Each row is open, not settled: whether to converge or to keep the departure is

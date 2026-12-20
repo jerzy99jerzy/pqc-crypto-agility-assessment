@@ -6,8 +6,9 @@ and `make verify` runs it.
 
 Checks:
   every tracked text file   no em-dash, and no escape that renders one
-  every tracked text file   a label in a code span (`[measured]`) is from the
-                            closed set; in markdown, a bare one is too
+  every tracked text file   no provenance or status label in square brackets,
+                            bare or in a code span, in prose, comments or
+                            strings
   tracked markdown          every prose allowlist entry in the disclosure guard
                             is a host some document needs
 
@@ -19,24 +20,35 @@ Why each one exists:
   because the generated reports are not tracked: a renderer that writes the
   dash as an escape puts one in front of the client without the character
   ever appearing in the tree.
-- Until 0.15.3 three documents stated the provenance labels differently, and
-  the README and `docs/MECHANISMS.md` each listed a different four of the five
-  the code emits. A label outside the set is drift or a new kind of evidence,
-  and both need a decision rather than a new word. The set is the one in the
-  README's Provenance convention, and a test holds the two together.
+- Until 0.16.0 the public documents were written in the register of private
+  working notes, with a bracketed label on the claims: 128 labels in 15 of 21
+  markdown files, twelve more in the headers of eleven SPL, KQL and dashboard
+  files a SOC loads, and one in the heading of each data section of the report
+  a client reads. A label asks the reader to trust the claim. A sentence that names the command or the source
+  next to the number lets the reader check it, so the documents now do that
+  and the labels are gone. Provenance stays where it is data: the `provenance`
+  field of every output record and export event. The README lists its values,
+  and a test holds that list to the values the code emits.
 - An allowlist entry no document needs admits a name for nobody and reads as
   coverage it does not have. Two infrastructure hosts were unused from sprint
   10, when they were added, to 0.15.4.
 
-What it does not check: whether a claim carries a label at all, whether the
-label is the right one, or whether a number came from a command. Those stay
-with review.
+One file is exempt from the label check while its hash still matches:
+`config/classification.yaml`, whose SHA-256 the committed selection manifest
+records as the ruleset behind the only real run. A comment edit there would
+cut that record off from its input, so the label in its comment waits for the
+next run, which writes a new manifest and ends the exemption.
+
+What it does not check: whether a sentence says where its number comes from,
+or whether the number came from a command. Those stay with review.
 
 Exit code 1 on any violation.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -54,13 +66,14 @@ from ananke.collectors.disclosure import (  # noqa: E402
     HOSTNAME_RE,
 )
 
-# The closed set, as the README's Provenance convention states it. Built from
-# three groups because the README describes three kinds of thing: evidence,
-# planning shorthand, and the state of a piece of work.
-PROVENANCE = ("measured", "reported", "inference", "assumption", "speculation")
-PLANNING = ("estimate", "not found")
-STATUS = ("verify", "todo", "done", "deferred", "unknown")
-VOCABULARY = frozenset(PROVENANCE + PLANNING + STATUS)
+# The words the old closed set used as labels, with the inflections a writer
+# reaches for when the word is banned. A bracketed one fails anywhere.
+RETIRED_LABELS = (
+    "measured", "measurement", "reported", "inference", "inferred",
+    "assumption", "assumed", "speculation", "speculative", "estimate",
+    "estimated", "not found", "to verify", "verify", "verified", "unverified",
+    "todo", "done", "deferred", "unknown",
+)
 
 # Built from code points and fragments, so this file passes its own check.
 EM_DASH = chr(0x2014)
@@ -72,14 +85,19 @@ EM_DASH_ESCAPE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# A label as a whole code span, `[measured]` or `[measured, verified 2026-08-06]`.
-# The first token is the label; what follows the comma is free text.
-SPAN_LABEL_RE = re.compile(r"`\[([A-Za-z][A-Za-z ]*?)\s*(?:,[^`\]\n]*)?\]`")
-# The same outside code. Not a link, an image, a reference or a footnote.
-BARE_LABEL_RE = re.compile(
-    r"(?<![\]!\\\w])\[([A-Za-z][A-Za-z ]*?)\s*(?:,[^\]\n]*)?\](?![(\[:])")
+# A retired label in square brackets, optionally followed by free text after a
+# comma or a colon. Not a markdown link, image or reference, and not an index
+# such as seen[unknown], which follows a word character. A bracket followed by
+# a colon is a label too, unless it opens the line: only there is it a markdown
+# reference definition.
+LABEL_RE = re.compile(
+    r"(?<![\]!\\\w])\[("
+    + "|".join(re.escape(w) for w in sorted(RETIRED_LABELS, key=len, reverse=True))
+    + r")\s*(?:[,:][^\]\n]*)?\](?![(\[])",
+    re.IGNORECASE,
+)
+REFERENCE_DEFINITION_RE = re.compile(r"^ {0,3}$")
 CHECKBOX_RE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX~]\]", re.MULTILINE)
-HEADING_RE = re.compile(r"^#.*$", re.MULTILINE)
 
 
 def tracked_files(root: Path = ROOT) -> list[str]:
@@ -116,13 +134,20 @@ def read_texts(paths: list[str], root: Path = ROOT) -> dict[str, str]:
     return texts
 
 
+def hash_pinned_files(root: Path = ROOT) -> set[str]:
+    """Tracked files a committed manifest pins by SHA-256, while the hash holds."""
+    manifest = root / "data" / "aggregates" / "selection_manifest.json"
+    try:
+        classification = json.loads(manifest.read_text(encoding="utf-8"))["classification"]
+        rel = "config/" + str(classification["rules_file"])
+        digest = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+    return {rel} if digest == classification.get("rules_sha256") else set()
+
+
 def _line(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
-
-
-def _blank(match: re.Match[str]) -> str:
-    """Replace code with spaces, keeping its line breaks so line numbers hold."""
-    return re.sub(r"[^\n]", " ", match.group(0))
 
 
 def em_dash_failures(texts: dict[str, str]) -> list[str]:
@@ -137,22 +162,23 @@ def em_dash_failures(texts: dict[str, str]) -> list[str]:
 
 
 def label_failures(texts: dict[str, str]) -> list[str]:
+    """A bracketed provenance or status label, wherever it stands.
+
+    Markdown checkboxes are blanked first, so a task list is not read as a
+    label; everything else, code spans and fenced blocks included, is checked,
+    because a label in a code span renders on the page like any other.
+    """
     problems = []
     for rel, text in sorted(texts.items()):
-        for match in SPAN_LABEL_RE.finditer(text):
-            if match.group(1) not in VOCABULARY:
-                problems.append(
-                    f"{rel}:{_line(text, match.start())}: {match.group(0)} "
-                    "is not a label from the closed set")
-        if not rel.endswith(".md"):
-            continue
-        prose = CODE_SPAN_RE.sub(_blank, CODE_FENCE_RE.sub(_blank, text))
-        prose = HEADING_RE.sub(_blank, CHECKBOX_RE.sub(r"\1   ", prose))
-        for match in BARE_LABEL_RE.finditer(prose):
-            if match.group(1) not in VOCABULARY:
-                problems.append(
-                    f"{rel}:{_line(prose, match.start())}: {match.group(0)} "
-                    "is not a label from the closed set")
+        scanned = CHECKBOX_RE.sub(r"\1   ", text) if rel.endswith(".md") else text
+        for match in LABEL_RE.finditer(scanned):
+            line_start = scanned.rfind("\n", 0, match.start()) + 1
+            if (scanned.startswith(":", match.end())
+                    and REFERENCE_DEFINITION_RE.match(scanned[line_start:match.start()])):
+                continue
+            problems.append(
+                f"{rel}:{_line(scanned, match.start())}: {match.group(0)} is a "
+                "bracketed label; say in the sentence where the claim comes from")
     return problems
 
 
@@ -190,9 +216,14 @@ def main() -> int:
         print("FAIL  no tracked files to check; an empty check is not a pass")
         return 1
 
+    pinned = hash_pinned_files()
+    labelled = {rel: text for rel, text in texts.items() if rel not in pinned}
+    for rel in sorted(pinned):
+        print(f"SKIP  labels in {rel}: pinned by SHA-256 in the selection manifest")
     checks = (
         (em_dash_failures(texts), f"no em-dash in {len(texts)} tracked text files"),
-        (label_failures(texts), "every bracketed label is from the closed set"),
+        (label_failures(labelled),
+         f"no bracketed provenance or status label in {len(labelled)} tracked text files"),
         (allowlist_failures(markdown),
          f"{len(_PROSE_CITATIONS) + len(_PROSE_INFRASTRUCTURE)} prose allowlist "
          f"entries, each needed by one of {len(markdown)} documents"),

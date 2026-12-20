@@ -292,9 +292,9 @@ def score_from_store(cfg: dict, min_bucket: int | None = None,
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),
         "model_version": cfg.get("version"),
         "provenance_note": (
-            "Certificate dimensions are measured. Sector confidentiality horizon is an "
-            "assumption stated in scoring/weights.yaml. The composite score is an "
-            "inference built from both and inherits the weaker label."
+            "Certificate dimensions are read from the certificates. The sector "
+            "confidentiality horizon is an assumption set in scoring/weights.yaml. "
+            "The composite score is derived from both, so its provenance is inference."
         ),
         "model_parameters": {
             "horizon_pressure_cap_years": round(cap, 2),

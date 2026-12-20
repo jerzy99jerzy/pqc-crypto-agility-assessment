@@ -2,22 +2,22 @@
 
 Project codename: ANANKE.
 
-Version 1.2, 2026-11-29. The diagram, the block index and the network-peer
-invariant now cover the Splunk export, the first component that sends
-assessment output to a network peer, at an address the operator configures.
-Version 1.1 (2026-11-15) added the cross-check, the key inventory, the HTML
-renderer and the configured milestone, and drew the scorer reading the raw
-store, which is what it does.
+Version 1.3, 2026-12-20: the diagram names what each source records in place
+of provenance labels, and the guard node lists fingerprints, which it has
+rejected since 0.15.6. Version 1.2 (2026-11-29) added the Splunk export, the
+first component that sends assessment output to a network peer, at an address
+the operator configures. Version 1.1 (2026-11-15) added the cross-check, the key
+inventory, the HTML renderer and the configured milestone, and drew the scorer
+reading the raw store, which is what it does.
 
-Three documents, three questions. `docs/METHODOLOGY.md` answers what may be
-claimed from the data. `docs/MECHANISMS.md` answers how each mechanism works.
-This one answers what talks to what, and where each part is written down. The
-runtime sequence lives in `README.md`; what follows is the component view.
+`docs/METHODOLOGY.md` says what may be claimed from the data, and
+`docs/MECHANISMS.md` how each mechanism works. This document shows what talks
+to what and where each part is written down. The runtime sequence is in
+`README.md`.
 
-The document exists because of the source seam added in v0.9.0. Until then the
-pipeline was a line. It now branches at the first stage, and the branch decides
-the regime everything downstream operates under, which a sequence diagram does
-not show.
+Until v0.9.0 the pipeline was a line. The source seam added then branches it at
+the first stage, and the branch decides the regime everything downstream runs
+under, which a sequence diagram does not show.
 
 ## Components
 
@@ -25,11 +25,11 @@ not show.
 flowchart TD
     subgraph IN["Input: whatever produces certificate bytes"]
         RANK["Tranco ranking<br/>select_targets.py"] -->|"pinned, hashed"| TGT["targets.yaml<br/>sector -> domains"]
-        TGT --> CTS["CrtShSource<br/>modality A, measured"]
+        TGT --> CTS["CrtShSource<br/>modality A, read from CT"]
         CTS <-->|"only network peer"| CT[("crt.sh<br/>public CT log")]
         FIX["fixture.py<br/>clean / partial / hostile"] --> DIR["directory of PEM/DER"]
         OWN["operator's own dump"] --> DIR
-        DIR --> PEM["LocalPemSource<br/>modality D, reported"]
+        DIR --> PEM["LocalPemSource<br/>modality D, completeness reported"]
     end
 
     CTS --> PARSE
@@ -41,13 +41,13 @@ flowchart TD
 
     STORE --> REG["_regime: one modality per store<br/>mixed store refuses to aggregate"]
     REG --> AGG["aggregate: sector counts, decision layer<br/>suppression relaxed only for first party"]
-    STORE --> SCORE["hndl_score.py<br/>measured x sector assumption"]
+    STORE --> SCORE["hndl_score.py<br/>certificate dimensions x<br/>configured sector horizon"]
     STORE --> XC["crosscheck.py<br/>reported estate vs CT, counts"]
 
-    KMS["key management export"] --> KEYS["keys.py<br/>modality E, reported"]
+    KMS["key management export"] --> KEYS["keys.py<br/>modality E, operator's export"]
     INV["software inventory export"] --> CAP["pqc_capability.py<br/>capable / not_capable / unknown"]
 
-    AGG --> GUARD{"disclosure guard<br/>forbidden keys, hostnames<br/>IP literals, bucket size"}
+    AGG --> GUARD{"disclosure guard<br/>forbidden keys, hostnames<br/>IP literals, fingerprints<br/>bucket size"}
     SCORE --> GUARD
     XC --> GUARD
     KEYS --> GUARD
@@ -93,13 +93,13 @@ flowchart TD
 | `handshake_demo.py` | The one component that sends packets to a named host, restricted to hosts declared `self` or `reference` | `MECHANISMS.md` §8; `THREAT-MODEL.md`, A4 |
 | `pqc_capability.py` | Software inventory to PQC capability, with sourced thresholds and a sourced-negative path for confirmed absence | `MECHANISMS.md` §9 |
 | `keys.py` | Key management export to counts, wrapping and signing keys on separate clocks | `MECHANISMS.md` §10 |
-| `crosscheck.py` | Reported estate against the same operator's public CT footprint, asymmetric by design, counts only | `MECHANISMS.md` §11; `THREAT-MODEL.md`, A3 |
+| `crosscheck.py` | Reported estate against the same operator's public CT footprint; the comparison is asymmetric and writes counts only | `MECHANISMS.md` §11; `THREAT-MODEL.md`, A3 |
 | `build_report.py`, `html_report.py` | Rendered deliverables, passed through the guard again before they land on disk | `MECHANISMS.md` §13 |
 | `splunk_export.py` | Committed aggregates to Splunk HEC events, one sourcetype per artefact. Every event guarded alone before it is written or sent; verified https only, redirects refused, no retry | `SPLUNK.md`; `MECHANISMS.md` §14; `THREAT-MODEL.md`, B7 and A9 |
 
-The table lives here rather than in the diagram so a block cannot be renamed
-without its row going stale in review. Nothing yet checks that every module is
-listed; that check is T27 in `TODO.md`.
+The table is kept outside the diagram, so a renamed block leaves a stale row
+that review can see. Nothing yet checks that every module is listed (T27 in
+`TODO.md`).
 
 ## Invariants that cross components
 
@@ -118,17 +118,17 @@ under `data/raw/`, which is git-ignored. The path from store to
 sanctioned read outside collection is the HTML horizon chart, which takes
 validity date pairs from the store and embeds them for a first-party estate
 only (`THREAT-MODEL.md`, B6 and A7). The Splunk export reads
-`data/aggregates/` and nothing else, so it inherits this boundary instead of
-drawing one of its own.
+`data/aggregates/` and nothing else, so it inherits this boundary.
 
-**A source, not a flag, decides the regime.** Provenance, modality and
-first-party status are properties of where the data came from. No command-line
-argument can assert them, which is what stops suppression being switched off for
-third-party data. The threshold value is recorded once, by selection, and the
-stages after it read it from the manifest; running at another value needs a
-reason written into the output.
+**The source decides the regime.** Provenance, modality and first-party status
+are properties of where the data came from. No command-line argument can assert
+them, which stops anyone switching suppression off for third-party data. The
+threshold value is recorded once, by selection, and the stages after it read it
+from the manifest; running at another value needs a reason written into the
+output.
 
-**Unknown is not negative.** Tri-state across parsing, capability resolution and
-scoring. An unidentified algorithm, an unresolvable version and an absent sector
-horizon all resolve to `None` and are reported as unknown, because a flattering
-number nobody questions is the failure mode this project cannot afford.
+**Unknown stays unknown.** Parsing, capability resolution and scoring are
+tri-state. An unidentified algorithm, an unresolvable version and an absent
+sector horizon all resolve to `None` and are reported as unknown. Counted as
+negative, they would inflate the share that looks ready, and nothing downstream
+could tell the difference.

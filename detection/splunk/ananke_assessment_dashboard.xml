@@ -1,6 +1,6 @@
 <form version="1.1" theme="dark">
   <label>ANANKE: PQC readiness from the latest assessment</label>
-  <description>Reads the pqc-splunk export (schema ananke-splunk/1), never telemetry. One event per sector per export; the latest export per sector wins. Unknown is its own column and never counts as safe. Five searches on open, none refreshing. Validation status: [inference] until pasted into a live Splunk (T29).</description>
+  <description>Reads the events pqc-splunk writes (schema ananke-splunk/1) and no telemetry. One event per sector per export; the latest export per sector wins. Unknown is its own column and never counts as safe. Five searches on open, none refreshing. Not yet run in a live Splunk (T29).</description>
 
   <fieldset submitButton="false" autoRun="true">
     <input type="text" token="idx">

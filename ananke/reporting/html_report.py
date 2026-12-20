@@ -30,6 +30,16 @@ import json
 
 from ananke.reporting.limitations import LIMITATIONS
 
+# Where the counts come from, in the header. Until 0.16.0 each heading carried
+# a "measured" chip and the header a provenance value for the reader to decode.
+_BASIS = {
+    "measured": "Every count is read from the leaf certificates collected for "
+                "each host.",
+    "reported": "Every count is read from the certificates the operator "
+                "supplied; that they are the whole estate is the operator's "
+                "statement.",
+}
+
 
 def esc(value: object) -> str:
     """Escape one value for HTML text or attribute context."""
@@ -61,7 +71,9 @@ def render_html(sectors_payload: dict, scores_payload: dict | None,
     milestone = (sectors_payload.get("milestone") or {}).get("date", "2030-12-31")
     ms_year = int(milestone[:4])
     generated = esc(sectors_payload.get("generated_at", "")[:10])
-    provenance = esc(sectors_payload.get("provenance", "measured"))
+    basis = esc(_BASIS.get(str(sectors_payload.get("provenance", "measured")),
+                           "Provenance of the set: "
+                           f"{sectors_payload.get('provenance')}."))
     modality = esc(sectors_payload.get("modality", ""))
     policy = sectors_payload.get("disclosure_policy", {})
     first_party = bool(policy.get("first_party_estate"))
@@ -81,13 +93,13 @@ def render_html(sectors_payload: dict, scores_payload: dict | None,
 <div class="split">
   <div class="cell g">
     <div><span class="big">{resolve}</span><span class="pct">{esc(f"{100*resolve/n:.0f}%" if n else "n/a")}</span></div>
-    <h3>Self-resolving through rotation <span class="chip">measured</span></h3>
+    <h3>Self-resolving through rotation</h3>
     <p>Expires on or before {esc(milestone)}. Normal renewal replaces it; the
     only action required is that issuance policy has changed by then.</p>
   </div>
   <div class="cell r">
     <div><span class="big">{intervene}</span><span class="pct">{esc(f"{100*intervene/n:.0f}%" if n else "n/a")}</span></div>
-    <h3>Intervention required <span class="chip">measured</span></h3>
+    <h3>Intervention required</h3>
     <p>Still valid after the milestone. No renewal is scheduled that would
     replace it; each one is a deliberate change.</p>
   </div>
@@ -99,20 +111,20 @@ def render_html(sectors_payload: dict, scores_payload: dict | None,
 <div class="split" style="margin-top:20px">
   <div class="cell">
     <div><span class="big">{esc(stats.get("rotations_before_milestone", "?"))}</span><span class="pct">×</span></div>
-    <h3>Rotations before the milestone <span class="chip">measured</span></h3>
+    <h3>Rotations before the milestone</h3>
     <p>At the median validity of {esc(stats.get("median", "?"))} days. An estate
     that rotates once has one attempt.</p>
   </div>
   <div class="cell">
     <div><span class="big">{esc(str(stats.get("max", "?")))}</span><span class="pct">days</span></div>
-    <h3>Longest validity in the estate <span class="chip">measured</span></h3>
+    <h3>Longest validity in the estate</h3>
     <p>Certificates beyond the milestone: {beyond.get("True", 0)} of {n}.</p>
   </div>
 </div>
 
 {f'<table class="bands"><thead><tr><th>Intervention class expires</th><th>Hosts</th></tr></thead><tbody>{expiry_rows}</tbody></table>' if expiry_rows else ''}
 
-<h3 class="sub-h">Issuer relationships <span class="chip">measured</span></h3>
+<h3 class="sub-h">Issuer relationships</h3>
 <p class="lede">How many CA relationships must change for issuance policy to change.</p>
 <table class="bands"><thead><tr><th>Issuer</th><th>Certs</th><th>Share</th></tr></thead>
 <tbody>{_counter_rows(agg.get("issuers", {}), n)}</tbody></table>
@@ -161,8 +173,9 @@ const MS_DEFAULT={ms_year};
   <li><strong>Whether these hosts can negotiate a hybrid key exchange at all.</strong>
   That needs a software inventory export. Until provided, the replacement plan
   cannot be costed.</li>
-  <li><strong>Whether the supplied estate is complete.</strong> Fields are
-  measured; completeness of the set is <span class="chip">reported</span>.</li>{method_limits}
+  <li><strong>Whether the supplied estate is complete.</strong> Every field is
+  read from the certificates; that they are the whole estate is the operator's
+  statement.</li>{method_limits}
 </ul>"""
 
     return f"""<!DOCTYPE html>
@@ -171,9 +184,9 @@ const MS_DEFAULT={ms_year};
 <title>PQC Crypto-Agility Assessment</title>
 <style>{_CSS}</style></head><body><div class="sheet">
 <header>
-  <div class="eyebrow">ANANKE · generated {generated} · modality {modality} · provenance {provenance}</div>
+  <div class="eyebrow">ANANKE · generated {generated} · modality {modality}</div>
   <h1>Crypto-agility assessment</h1>
-  <p class="sub">{inputs_note}
+  <p class="sub">{inputs_note} {basis}
   Milestone: {esc(milestone)}{" · first-party estate" if first_party else ""}.</p>
 </header>
 {"".join(sections)}
@@ -214,9 +227,6 @@ h2 .num{font-family:var(--mono);font-size:12px;color:var(--muted);display:block;
  letter-spacing:.14em;margin-bottom:6px;text-transform:uppercase}
 .sub-h{font-size:15px;margin:34px 0 2px}
 .lede{color:var(--muted);max-width:64ch;margin:0 0 18px}
-.chip{font-family:var(--mono);font-size:10px;letter-spacing:.08em;
- text-transform:uppercase;border:1px solid var(--rule);border-radius:2px;
- padding:2px 6px;color:var(--muted);white-space:nowrap;vertical-align:2px}
 .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));
  gap:1px;background:var(--hair);border:1px solid var(--hair);margin:8px 0 0}
 .cell{background:var(--surface);padding:22px 20px}

@@ -19,7 +19,8 @@ neither. Targets added to the allowlist, if any, with the reason.
 
 ## Provenance
 
-New or changed claims in the documents, with their labels.
+New or changed claims in the documents, each with the command or source it
+rests on.
 
 ## Gate
 
@@ -44,4 +45,4 @@ Every line comes from a defect this repository shipped.
 
 ## Out of scope
 
-What this deliberately does not do, so review does not chase it.
+What this leaves out on purpose, so review does not chase it.

@@ -1,21 +1,21 @@
-* Question: on how many hosts is the crypto stack even capable of negotiating a
-* hybrid group?
+* Question: on how many hosts can the crypto stack negotiate a hybrid group at
+* all?
 *
-* This is the search that decides whether a migration plan can be costed.
-* Replacing a certificate on a host whose TLS library cannot do hybrid key
-* agreement achieves nothing, so capability is the gate that comes before the
-* certificate work, not after it.
+* This search decides whether a migration plan can be costed. A new
+* certificate on a host whose TLS library cannot do hybrid key agreement leaves
+* the key agreement classical, so capability is checked before the certificate
+* work.
 *
 * Thresholds are the ones the assessment pipeline resolves from primary
-* sources; keep them in one lookup rather than in the search, so the SOC number
-* and the assessment number cannot drift:
+* sources. Keep them in one lookup, outside the search, so the SOC's number and
+* the assessment's number cannot drift:
 *   pqc_capability_thresholds.csv: product,min_version,source
 *   openssl,3.5.0,https://openssl-library.org/news/openssl-3.5-notes/
 *   nss,3.118,...
 *
 * Source: any inventory feed normalised to the CIM Certificates or Endpoint
 * datamodel; Splunk_TA_nix package inventory works as well.
-* Validation status: [inference] - not run against a live indexer.
+* Validation status: not run against a live indexer.
 
 index=inventory sourcetype=package_inventory earliest=-7d@d
 | eval product=lower(package_name)

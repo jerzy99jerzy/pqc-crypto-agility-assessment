@@ -8,7 +8,7 @@ One command has to pass before anything is committed:
 make verify
 ```
 
-CI calls the same target rather than restating its steps, so green here means
+CI calls the same target and restates none of its steps, so green here means
 green there. It runs the test suite with its coverage floor, ruff and mypy, the
 Sigma and SPL structure checks, the scoring config validator, the limitations
 registry, the repository map, the disclosure scan and the prose lint. The
@@ -43,17 +43,17 @@ portfolio standard.
 
 ## Non-negotiables
 
-These are enforced by code, not by review, and the enforcement is the point.
+Code enforces each of these, and review does not have to.
 
 - **No host-level data in commits.** `data/raw/` and `config/targets.yaml` are
   git-ignored. `tests/lint_disclosure.py` fails the build if a target list ever
   becomes tracked or if a host identifier reaches a committed aggregate.
 - **No organisation named next to a finding.** Aggregation is by sector with a
   minimum bucket size. Certificate fingerprints count as host identifiers.
-- **Provenance labels from the closed set.** `measured`, `reported`,
-  `inference`, `assumption`, `speculation`, plus `estimate` and `not found` in
-  planning documents (`README.md`, Provenance convention). A composite value
-  inherits the weakest label. If you add a number, say where it came from.
+- **A provenance value on every output record.** The values are listed once, in
+  the README's Provenance field section, and a test holds that list to the
+  values the code emits. A composite value inherits the weakest provenance of
+  its inputs.
 - **No hardcoded model constants.** Weights, horizons and thresholds live in
   `ananke/scoring/weights.yaml` and `config/`.
   `test_no_hardcoded_weights_in_scoring_module` guards against drift back into
@@ -75,9 +75,14 @@ The repository's prose follows the same discipline as its code, and
 
 - No em-dashes anywhere in the tree. A hyphen with spaces or a comma does the
   job.
-- Bracketed provenance labels come from the closed set above. Status markers
-  (`[verify]`, `[todo]`, `[done]`, `[deferred]`, `[unknown]`) track work, not
-  evidence. The lint holds both to the list in the README.
+- No bracketed provenance or status labels, in documents, comments, headers or
+  generated reports. A sentence says where its claim comes from: the command
+  that produced the number, the document it was read from, or that it has not
+  run against live data yet, with the TODO item that will run it. If you add a
+  number, say where it came from in the same sentence.
+- No word that only vouches for the sentence it sits in, such as "honest",
+  "genuinely" or "load-bearing", and no paragraph that ends by restating
+  itself. Say a thing once, where it belongs.
 - A cited source gets a link. The prose scan admits a reviewed list of citation
   hosts, `_PROSE_CITATIONS` in `ananke/collectors/disclosure.py`; adding one is
   a reviewed change, and an entry no document cites fails the build.
@@ -91,16 +96,16 @@ The repository's prose follows the same discipline as its code, and
 - A changelog entry names the defect, not the change, and every count in it
   comes from a command.
 
-## A claim about the tool is a test, not a sentence
+## A claim about the tool is a test
 
-The "What this assessment will not tell you" section of the README is the part
-a reviewer reads most carefully, and the easiest part of the repository to
-falsify by accident: a limitation stops being true when a capability lands
-three sprints later and nobody re-reads the sentence. It happened once. The
-section claimed the assessment does not see cryptography at rest while a query
+The "What this assessment will not tell you" section of the README is the part a
+reviewer reads most carefully, and the easiest part of the repository to falsify
+by accident: a limitation stops being true when a capability lands three sprints
+later and nobody re-reads the sentence. That has happened once. The section
+claimed the assessment does not see cryptography at rest while a query
 enumerating stored asymmetric keys had shipped sprints earlier, and three code
-reviews missed it because the drift was between the code and what the
-repository says about itself.
+reviews missed it because the drift was between the code and what the repository
+says about itself.
 
 The rule that follows: **every bullet in that section is registered in
 `tests/lint_limitations.py` with probes, and `make verify` runs the check.**
@@ -122,7 +127,7 @@ assertion that CI calls the single gate. The principle behind all of it is
 Structure must parse: `make lint-sigma` for Sigma, `make lint-spl` for the SPL
 pack. Every rule carries a validation-status expectation in
 `detection/README.md`. If you have not run it against a live sensor or tenant,
-it is `[inference]`, and saying so is required.
+its row says so, with the source its field names came from.
 
 A search or a dashboard panel over the Splunk export reads `ananke:*`
 sourcetypes of the current contract only, shows every count of vulnerable keys

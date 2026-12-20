@@ -1,18 +1,16 @@
 * Question: is hybrid key agreement share moving, and fast enough to reach the
 * milestone?
 *
-* A trend, deliberately not a threshold. The number that matters to a migration
-* programme is the gradient, and a rule that alerts on a level tells nobody
-* whether the programme is working.
+* A trend, with no threshold: a migration programme needs the gradient, and a
+* rule that alerts on a level cannot show whether the programme is working.
 *
 * Uses tstats against an accelerated data model where one exists; the raw
 * fallback is in the comment below and is materially slower at volume.
 *
 * Source: Zeek/Corelight ssl.log via the Network_Traffic data model, or raw
 * index=zeek sourcetype=zeek:ssl for the fallback below.
-* Validation status: [inference] - not run against a live indexer, and the cost
-* at real telemetry volume is unverified. A correct search that is unaffordable
-* to schedule is not deployable content.
+* Validation status: not run against a live indexer. Its cost at real telemetry
+* volume is unknown, and that cost decides whether it can be scheduled at all.
 
 | tstats summariesonly=t count AS sessions
     FROM datamodel=Network_Traffic.All_Traffic

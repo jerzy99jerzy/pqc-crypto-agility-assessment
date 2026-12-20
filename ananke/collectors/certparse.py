@@ -1,10 +1,12 @@
 """X.509 dimension extraction.
 
-Scope: turns a DER/PEM certificate into a flat record of *measured* facts.
-No risk interpretation happens here - that belongs to scoring/.
+Scope: turns a DER/PEM certificate into a flat record of facts read from the
+certificate itself. No risk interpretation happens here; that belongs to
+scoring/.
 
-Provenance: every field emitted by this module is [measured] unless the key
-name carries an explicit `_inference` suffix. There are currently none.
+Provenance: every record this module emits carries provenance `measured`. A
+field derived by interpretation would need a key name ending in `_inference`,
+and there are currently none.
 
 PQC algorithm identifiers per:
   RFC 9881 (ML-DSA in X.509), RFC 9935 (ML-KEM in X.509), NIST CSOR.
@@ -91,9 +93,9 @@ def _key_dimensions(cert: x509.Certificate) -> tuple[str, str | int | None, bool
     """Return (algorithm, parameter, quantum_vulnerable).
 
     quantum_vulnerable is tri-state on purpose:
-        True   the family is Shor-breakable                       [measured]
-        False  the key is a recognised PQC algorithm              [measured]
-        None   the algorithm could not be identified              [unknown]
+        True   the family is Shor-breakable, read from the key OID
+        False  the key is a recognised PQC algorithm, read from the key OID
+        None   the algorithm could not be identified
 
     An unidentified key must resolve to None, never to False. False here reads
     downstream as "measured post-quantum": the aggregator counts it as a PQC

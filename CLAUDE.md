@@ -40,7 +40,8 @@ repository twice, from a stray `.git` in a parent directory.
 
 - The prose rules are in `CONTRIBUTING.md`, and `make lint-prose` checks the
   ones a machine can. A changelog entry names the defect. Every number comes
-  from a command, and every label from the closed set in `README.md`.
+  from a command, and the sentence that carries it says where it came from; no
+  bracketed provenance labels.
 - Command blocks are complete and safe to paste into zsh: no inline `#`
   comments, globs quoted, no placeholders, since `<` is a redirection there.
 

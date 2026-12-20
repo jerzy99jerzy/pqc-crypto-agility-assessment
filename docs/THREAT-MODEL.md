@@ -2,7 +2,9 @@
 
 Project codename: ANANKE.
 
-Version 2.2, 2026-11-29. Adds the Splunk export: the receiving collector's
+Version 2.3, 2026-12-20: the provenance asset is the field on each record, and
+the text says what each figure rests on without bracketed labels. Version 2.2
+(2026-11-29) added the Splunk export: the receiving collector's
 token as an asset, B7 as a boundary and A9 as an adversary. It is the first
 component that sends assessment output to a network peer, at an address the
 operator configures. Version 2.1 (2026-11-15) corrected the two residuals
@@ -11,23 +13,23 @@ against the tests that pin them, recorded probe findings under A1 and A5, and
 put the adversaries in order; version 2.0 (2026-08-05) re-probed every residual
 against the code. The other residuals were not re-probed for this revision.
 
-`docs/METHODOLOGY.md` covers what may be claimed from the data.
-`docs/MECHANISMS.md` covers how each mechanism works.
-This document covers what an adversary does to those mechanisms.
+`docs/METHODOLOGY.md` covers what may be claimed from the data and
+`docs/MECHANISMS.md` how each mechanism works. This document covers what an
+adversary does to those mechanisms.
 
-The framing is deliberately narrow. This is a local command-line tool with no
-server, no authentication and no multi-tenancy, so the interesting attacks are
-not about access. They are about making the tool break its own two promises, or
-making the number it produces wrong in a direction somebody benefits from.
+This is a local command-line tool with no server, no authentication and no
+multi-tenancy, so the attacks that matter make the tool break its own two
+promises, or make the number it produces wrong in a direction somebody benefits
+from.
 
 ## Assets
 
 1. **The scope promise.** No packet reaches a third party's infrastructure; no
    host identifier reaches committed output. This is the asset that makes the
    project publishable at all.
-2. **Measurement integrity.** The reported number and its provenance label. A
-   report that overstates PQC readiness is worse than no report, because it
-   retires a risk that is still live.
+2. **The integrity of the number.** The reported count and the provenance value
+   on its record. A report that overstates PQC readiness is worse than no
+   report, because it retires a risk that is still live.
 3. **The operator's own estate data.** Since v0.9.0 the tool ingests client
    certificates, which are not secret but are commercially sensitive.
 4. **The receiving collector's token.** Since 0.16.0 the tool can hold a write
@@ -50,10 +52,9 @@ making the number it produces wrong in a direction somebody benefits from.
 
 ### A1. An adversary who wants their host named in somebody else's report
 
-The cheapest attack on this project is not against the operator; it is against a
-third party who would rather not appear. Reverse it and the attack becomes: get
-a host identifier into a published aggregate, so the publisher is the one who
-disclosed it.
+The cheapest attack here targets a third party who would rather not appear in
+anyone's report: get one of its host identifiers into a published aggregate, so
+the publisher is the one who disclosed it.
 
 Mechanism: put host-shaped text where the guard does not look. A certificate
 subject, a SAN entry, an error string carrying a hostname, a filename in an
@@ -93,48 +94,47 @@ signature, and the tool ranks nothing on its own. An adversary who wants a
 sector to look better or worse than it is can submit certificates that skew a
 bucket.
 
-Control: none, and this is a design position rather than an oversight. The
-sample is public, the method is documented and the aggregate says how many hosts
-it counted, so a reader can reproduce it. Sector buckets below the minimum size
+Control: none, as a position taken on purpose. The sample is public, the method
+is documented and the aggregate says how many hosts it counted, so a reader can
+reproduce it. Sector buckets below the minimum size
 are suppressed, which incidentally raises the cost of skewing a small sector to
 the cost of skewing a large one.
 
-Residual risk: real. A sufficiently motivated party can move a sector-level
-percentage. The mitigation is disclosure of method, not prevention.
+Residual risk: a motivated party can move a sector-level percentage. A
+published method lets a reader catch it, and nothing here prevents it.
 
 ### A3. A client who supplies a convenient inventory
 
 New in v0.9.0, and the sharpest of the set, because this adversary is paying. An
 operator who wants a clean report hands over a directory containing their
 modern certificates and omits the estate that would fail. Nothing in the files
-is false; the set is simply not the estate.
+is false, and the set is still not the estate.
 
-Control: two, since 0.12.0. The provenance label: data from this path is
-`reported`, never `measured`, and the label sits on the set rather than on the
-field, because each certificate genuinely is parsed here. The aggregate carries
-`first_party_estate: true` and the modality that produced it. And
-`pqc-crosscheck`: the passive layer run against the same operator's public
-estate, where a publicly logged certificate missing from the dump is counted as
-a finding.
+Control: two, since 0.12.0. First, provenance: the set from this path carries
+`reported`, while each certificate's fields carry `measured`, because every
+certificate is parsed here. The aggregate also records `first_party_estate:
+true` and the modality that produced it. Second, `pqc-crosscheck`: the passive
+layer run against the same operator's public estate, where a publicly logged
+certificate missing from the dump is counted as a finding.
 
-Residual risk: the cross-check is asymmetric by design, so a host that is both
-internally issued and omitted is invisible to it, and the output says so. A
+Residual risk: the cross-check is asymmetric. A host that is both internally
+issued and omitted is invisible to it, and the output says so. A
 dump cannot be shown complete from the dump; the cross-check narrows the gap to
 what never reaches a public log.
 
 ### A4. An operator who wants the tool to touch a target
 
 The active modality is the only path that emits packets to a named host. The
-attack is social rather than technical: talk the operator into adding a
-third-party host to the allowlist and describing it as `reference`.
+attack is social: talk the operator into adding a third-party host to the
+allowlist and describing it as `reference`.
 
 Control: the allowlist is committed, so the change is visible in history and in
 review. The distinction between `self` and `reference` is documented in
 `README.md` with the reasoning, and reference hosts are limited to
 implementations that expect billions of connections.
 
-Residual risk: a human decision, unenforceable in code. Recorded here so it is a
-visible one.
+Residual risk: a human decision that code cannot enforce, recorded here so it
+stays visible.
 
 ### A5. Silent metric distortion
 
@@ -144,9 +144,9 @@ reports a vulnerable certificate as quantum-safe. Nothing fails, no error is
 logged, and the number moves in the flattering direction.
 
 This shipped once, was found in review, and is fixed with the tri-state
-convention documented in `ananke/collectors/certparse.py`. It is listed as a
-security defect rather than a bug because the product of this pipeline is a
-number somebody will budget against. Any new input path, including the
+convention documented in `ananke/collectors/certparse.py`. It counts as a
+security defect, because the product of this pipeline is a number somebody will
+budget against. Any new input path, including the
 inventory import in T11, must be reviewed against this failure mode.
 
 A second shape of the same consequence, recorded for this revision: the
@@ -174,28 +174,26 @@ by the operator's patience. Accepted: the operator chose the directory.
 ### A7. Re-identification through quasi-identifiers
 
 The HTML report embeds validity periods as date pairs for the horizon chart, on
-the reasoning that dates carry no identity. Measured on the 34-host reference
-estate, that reasoning fails: 100% of `(not_before, not_after)` pairs are
-unique, and Certificate Transparency is a public index searchable by exactly
-those fields. For any host present in CT, its date pair is a quasi-identifier,
-and a reader of a third-party sector report could recover the "anonymous"
-segments with one crt.sh query each.
+the reasoning that dates carry no identity. On the 34-host reference estate that
+reasoning fails: every `(not_before, not_after)` pair is unique, and Certificate
+Transparency is a public index searchable by exactly those fields. For any host
+present in CT, its date pair is a quasi-identifier, and a reader of a
+third-party sector report could recover the "anonymous" segments with one crt.sh
+query each.
 
-Severity depends on the regime, which is why the control is a rule rather than
-a fix. For a first-party estate the pairs are the commissioner's own hosts and
-there is nobody to protect. For third-party modality A data the chart would be
-a de-anonymisation oracle. Rule: **the horizon chart renders for first-party
-aggregates only**; a modality A report gets counts and bands, never
-per-certificate segments. Enforced in the renderer, pinned by a test, and any
-future per-item visual for third-party data must answer this finding first.
-
-The lesson reaches past the chart: suppressing names does not anonymise
-records. Any per-item field precise enough to be plotted is precise enough to be
-joined against a public index.
+Severity depends on the regime, so the control is a rule. For a first-party
+estate the pairs are the commissioner's own hosts and there is nobody to
+protect. For third-party modality A data the chart would be a de-anonymisation
+oracle. Rule: **the horizon chart renders for first-party aggregates only**; a
+modality A report gets counts and bands, never per-certificate segments. The
+renderer enforces it and a test pins it. Any per-item field precise enough to
+plot can be joined against a public index whether or not names are suppressed,
+so a future per-item visual for third-party data has to answer this finding
+first.
 
 ### A8. The delivery chain of the fixes themselves
 
-Process, not code, and it failed twice in one week: patch sets transferred as
+A process, and it failed twice in one week: patch sets transferred as
 hand-assembled archives arrived incomplete (the 0.8.1 documentation patch never
 landed; the 0.10.2 security patch landed without the file carrying the S3 fix),
 and the gap was caught late both times, once by a failing test after
@@ -226,8 +224,8 @@ the path:
 - **Interception on the path.** Without `ANANKE_HEC_CA_BUNDLE`, the trust
   store Python's `ssl` module loads decides, and a TLS-inspecting proxy whose
   CA sits in it is trusted. With the variable set, the bundle is the whole
-  trust store for that run: one CA where the system store in the test
-  environment held 120 `[measured]`. Naming the collector's CA therefore also
+  trust store for that run: one CA, against the 120 the system store held when
+  counted in the test environment. Naming the collector's CA therefore also
   shuts out an interception CA, which is a reason to name it even for a
   collector with a public certificate.
 - **A redirect.** A receiver, or a load balancer in front of it, answers with a
@@ -242,8 +240,8 @@ the path:
   process list, a URL query string lands in proxy logs, and an error message
   quoting the value lands in a terminal scrollback. Control: the token comes
   from the environment or a file that grants group and others no access; a URL
-  with a query string or credentials is refused; a malformed token is refused,
-  not trimmed, and named by its length only; no log line or error carries it,
+  with a query string or credentials is refused; a malformed token is refused
+  untrimmed and named by its length only; no log line or error carries it,
   pinned by a test that captures both.
 
 Residual risk: the token at rest on the operator's machine, and a wrong URL

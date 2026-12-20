@@ -19,6 +19,11 @@ credential, its token. The tests hold five promises:
 The transport tests run a real TLS server on loopback, with a CA and a server
 certificate generated at test time, so trust is exercised by the ssl module and
 not by a mock.
+
+0.16.1 adds the rule that replaced the bracketed provenance labels in the
+documents, the SPL and KQL headers and the report: no label anywhere in the
+tree, the SPL validation status as a sentence about a live indexer, and the
+README's list of provenance values held to the values the code emits.
 """
 
 from __future__ import annotations
@@ -790,3 +795,141 @@ def test_the_readme_token_block_refuses_whitespace_instead_of_trimming(shell, to
     assert (tmp_path / "clipboard-emptied").exists(), "a refused paste is cleared too"
     assert not [r for r in hec.requests if r["method"] == "POST"], "nothing was sent"
     assert proc.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# 0.16.1: no bracketed labels in the tree; provenance stays a field
+# --------------------------------------------------------------------------- #
+def _bracket(label: str) -> str:
+    """Built at run time, so this file passes the lint it tests."""
+    return "[" + label + "]"
+
+
+@pytest.mark.parametrize("label", ["measured", "inference", "Measured", "estimated",
+                                   "not found, which is weak evidence", "todo"])
+@pytest.mark.parametrize("rel,template", [
+    ("a.md", "the figure {} stands"),
+    ("b.md", "the figure `{}` stands"),
+    ("c.spl", "* Validation status: {} - not run"),
+    ("d.yaml", "# limitation {}: keyword classification"),
+    ("e.py", '"""Every field is {}."""'),
+])
+def test_a_bracketed_label_fails_the_prose_lint_in_any_file(label, rel, template):
+    """Until 0.16.0 the documents carried 128 of them, and the headers of eleven
+    SPL, KQL and dashboard files twelve more."""
+    import tests.lint_prose as lint
+
+    assert lint.label_failures({rel: template.format(_bracket(label))})
+
+
+def test_links_checkboxes_references_and_indexing_are_not_labels():
+    import tests.lint_prose as lint
+
+    text = ("[a link](https://github.com/x), [text][ref] and ![alt](a.png)\n"
+            "- [x] done\n- [ ] open\n"
+            "## [Unreleased]\n"
+            + _bracket("unknown") + ": https://example.org/a-reference-definition\n"
+            "```\nif seen[unknown]: pass\n```\n")
+    assert lint.label_failures({"a.md": text}) == []
+    assert lint.label_failures({"a.py": "seen[unknown] = [guess]"}) == []
+
+
+def test_a_file_the_manifest_pins_by_hash_is_exempt_only_while_the_hash_holds(tmp_path):
+    """config/classification.yaml is hashed into the committed selection
+    manifest. Editing its comment would cut the only real run off from the
+    ruleset behind it, so its label waits for the next run."""
+    import hashlib
+
+    import tests.lint_prose as lint
+
+    rules = tmp_path / "config" / "classification.yaml"
+    rules.parent.mkdir()
+    rules.write_text("# limitation " + _bracket("inference") + ": crude\n", encoding="utf-8")
+    manifest = tmp_path / "data" / "aggregates" / "selection_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    digest = hashlib.sha256(rules.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps({"classification": {
+        "rules_file": "classification.yaml", "rules_sha256": digest}}), encoding="utf-8")
+    assert lint.hash_pinned_files(tmp_path) == {"config/classification.yaml"}
+
+    rules.write_text("# limitation, edited\n", encoding="utf-8")
+    assert lint.hash_pinned_files(tmp_path) == set()
+
+
+def test_the_committed_ruleset_still_matches_the_manifest_hash():
+    """The exemption above exists for this file and this hash only."""
+    import tests.lint_prose as lint
+
+    assert lint.hash_pinned_files() == {"config/classification.yaml"}
+
+
+def test_an_spl_status_that_does_not_mention_a_live_indexer_fails(tmp_path):
+    """The bracketed status said validated or not in one token. The sentence
+    that replaced it has to say the same thing in words."""
+    import tests.validate_spl as spl
+
+    header = "* Question: x\n* Source: y\n"
+    body = 'index=z | where quantum_vulnerable!="false"\n'
+    for status, ok in (("not run against a live indexer.", True),
+                       ("tests pin the event shape; the search\n* has not run "
+                        "against a live indexer (T29).", True),
+                       ("ran against a live indexer on 2026-12-01.", True),
+                       ("field names from Zeek documentation.", False),
+                       (_bracket("inference"), False)):
+        path = tmp_path / "s.spl"
+        path.write_text(header + f"* Validation status: {status}\n" + body, encoding="utf-8")
+        assert (spl.check(path) == []) is ok, status
+    path.write_text(header + body, encoding="utf-8")
+    assert any("missing validation status" in p for p in spl.check(path))
+
+
+_PROVENANCE_ASSIGNMENT_RE = re.compile(r"""\b\w*provenance["']?\s*(?::\s*str\s*)?[:=]""")
+_LITERAL_RE = re.compile(r"""["']([a-z_]+)["']""")
+_YAML_PROVENANCE_RE = re.compile(r"^\s*provenance:\s*([a-z_]+)\s*$", re.M)
+
+
+def _emitted_provenance_values() -> set[str]:
+    """Every value the code or its configuration can put in a provenance field."""
+    values: set[str] = set()
+    for path in sorted((REPO / "ananke").rglob("*.py")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith("#") or not _PROVENANCE_ASSIGNMENT_RE.search(line):
+                continue
+            values |= {v for v in _LITERAL_RE.findall(line) if "provenance" not in v}
+    for path in sorted([*(REPO / "ananke").rglob("*.yaml"), *(REPO / "config").glob("*.yaml")]):
+        values |= set(_YAML_PROVENANCE_RE.findall(path.read_text(encoding="utf-8")))
+    return values
+
+
+def test_the_readme_lists_the_provenance_values_the_code_emits():
+    """The labels left the prose; the field stayed in every record and event.
+    The README lists its values once, and this holds the list to the code."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    section = readme.split("## Provenance field", 1)[1].split("\n## ", 1)[0]
+    documented = set(re.findall(r"^- `([a-z_]+)`:", section, re.M))
+    emitted = _emitted_provenance_values()
+    assert {"measured", "reported", "inference", "assumption"} <= emitted
+    assert documented == emitted
+
+
+def test_the_markdown_report_states_provenance_in_words():
+    """The report opened with a legend of bracketed labels and put one in the
+    heading of each data section until 0.16.0."""
+    import tests.lint_prose as lint
+    from ananke.reporting import build_report
+
+    text = build_report.build()
+    assert "Provenance legend" not in text
+    assert lint.label_failures({"report.md": text}) == []
+    assert build_report.READING in text
+
+
+def test_the_html_report_carries_no_provenance_chip():
+    from ananke.reporting.html_report import render_html
+
+    sectors = {"generated_at": "2026-12-20", "modality": "D_first_party_offline",
+               "provenance": "reported", "sectors": {},
+               "disclosure_policy": {"first_party_estate": True}}
+    out = render_html(sectors, None, [])
+    assert 'class="chip"' not in out
+    assert "certificates the operator supplied" in out

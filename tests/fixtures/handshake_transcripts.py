@@ -1,10 +1,9 @@
 """Synthetic `openssl s_client` transcripts for parser testing.
 
 PROVENANCE: these are hand-written approximations of OpenSSL 3.5 s_client
-output, constructed to exercise parse_handshake_output. They are NOT captured
-from a live handshake. No claim in this file is [measured]; every string here
-is a test fixture. They must never be treated as evidence that any host does or
-does not negotiate a hybrid group.
+output, constructed to exercise parse_handshake_output. None was captured from
+a live handshake, and every string here is a test fixture. They must never be
+treated as evidence that any host does or does not negotiate a hybrid group.
 
 The shapes mirror the fields the parser looks for: "Negotiated TLS1.3 group",
 "Protocol", "Cipher", "Server Temp Key", and the "write client hello" state

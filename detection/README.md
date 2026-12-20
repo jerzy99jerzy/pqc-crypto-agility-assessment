@@ -1,12 +1,15 @@
 # Detection layer
 
-PQC migration is usually written in the language of compliance. A SOC does not
-consume compliance language. These rules exist to translate "we must migrate to
-post-quantum cryptography by 2030" into three things a detection engineer can
-act on: a counted inventory, a capability gate, and a trend line.
+PQC migration usually arrives at a SOC as a compliance sentence: migrate to
+post-quantum cryptography by 2030. These rules turn that sentence into three
+things a detection engineer can act on: a counted inventory, a capability gate
+and a trend line. None of them is an alert. Inventory rules belong in a summary
+table refreshed daily or weekly, and routing one to an analyst queue is a
+deployment error.
 
-None of these are alerts. Routing an inventory rule to an analyst queue is a
-deployment error, not a tuning problem.
+The useful output is two numbers over time: sessions or assets that are
+PQC-capable, and sessions or assets that are not. The rest of this folder
+exists to produce those two numbers.
 
 ## What each rule answers
 
@@ -17,7 +20,7 @@ deployment error, not a tuning problem.
 | `zeek_x509_vulnerable_key_beyond_2030.yml` | Which observed certificates are already past the regulatory milestone? |
 | `win_schannel_tls_negotiation_inventory.yml` | What does crypto posture look like on hosts the network sensor never sees? |
 | `mde_certificate_inventory_beyond_2030.kql` | Same question for the endpoint certificate store, including internal PKI. |
-| `mde_crypto_library_pqc_capability.kql` | On how many hosts is the crypto stack even capable of PQC? |
+| `mde_crypto_library_pqc_capability.kql` | On how many hosts can the crypto stack do PQC at all? |
 | `sentinel_appgw_tls_migration_burndown.kql` | Trend at the public entry point. |
 | `arg_keyvault_key_inventory.kql` | Which stored asymmetric keys outlive the milestone, and which have no rotation plan at all? |
 | `spl/tls_key_exchange_inventory.spl` | Numerator and denominator from one filter, so the ratio means something. |
@@ -28,71 +31,61 @@ deployment error, not a tuning problem.
 | `spl/ananke_intervention_trend.spl` | Does the out-of-cycle work shrink between assessments? |
 | `splunk/ananke_assessment_dashboard.xml` | The two questions above plus keys, capability and the last export, on one page |
 
-The last three read the export `pqc-splunk` writes (`docs/SPLUNK.md`), not
-telemetry, so they work before any sensor is deployed and put the assessment
-next to the telemetry searches above it.
+The last three read the events `pqc-splunk` writes
+([`docs/SPLUNK.md`](../docs/SPLUNK.md)). They work before any sensor is
+deployed, and they put the assessment next to the telemetry searches above
+them.
 
 ## Validation status
 
-Stated plainly, because a rule pack that implies field validation it does not
-have is worse than no rule pack.
-
-| Artefact | Status |
+| Artefact | How far it has been checked |
 |---|---|
-| Sigma rule structure | `[measured]` 4/4 parsed by pySigma `SigmaCollection.load_ruleset` (`make lint-sigma`). The full `sigma check` validator set was not run: its tag validator pulls MITRE D3FEND data over the network. One caught defect worth recording: the `\|gte` modifier is numeric-only, so the Zeek x509 expiry comparison is expressed as an epoch value rather than an ISO date. |
-| Zeek `ssl.log` / `x509.log` field names | `[inference]` from Zeek documentation, not from a live sensor in this environment |
-| Zeek codepoint spelling for 0x11EC | `[inference]` build-dependent, both named and `unknown-4588` forms matched |
-| Schannel 36880 field names | `[inference]` from Microsoft documentation; event is disabled by default |
-| `DeviceTvmCertificateInfo` / `DeviceTvmSoftwareInventory` columns | `[inference]` from documentation, not run against a tenant here |
-| Application Gateway log field suffixes | `[inference]` differs between diagnostics collection modes |
-| Azure Resource Graph key properties | `[inference]` from the ARM representation |
-| SPL structural discipline | `[measured]` 6/6 pass `make lint-spl`: every search declares its question, its source assumption and its validation status; the milestone is a macro, not a retyped date; and no search filters on `="true"` in a way that would drop the `unknown` state |
-| Splunk field names (`zeek:ssl`, `zeek:x509`, package inventory) | `[inference]` from Zeek and Splunk documentation, not run against an indexer |
-| Export event shape (`ananke:*`, `ananke-splunk/1`) | `[measured]` pinned field by field per sourcetype in `tests/test_sprint16.py`, and delivered to a loopback TLS server in the same tests |
-| Dashboard shape | `[measured]` 5 searches dispatched on open and 4 post-processes, none refreshing, counted from the XML. `tests/test_sprint16.py` holds it to at most 6 and none refreshing, every count of vulnerable keys shown with its unknown count, and only `ananke:*` sourcetypes of the contract's schema read |
-| Export searches and dashboard in a live Splunk | `[inference]` field extraction, rendering and search cost not observed until the export has run against a real indexer (T29) |
-| Search cost at real telemetry volume | `[unknown]` unmeasured. A correct search that is unaffordable to schedule is not deployable content, and this cannot be answered without a live instance |
+| Sigma rule structure | 4 of 4 rules parse with pySigma `SigmaCollection.load_ruleset` (`make lint-sigma`). The full `sigma check` validator set has not run, because its tag validator downloads MITRE D3FEND data. The parse caught one defect: the `\|gte` modifier is numeric-only, so the Zeek x509 expiry comparison uses an epoch value where it had an ISO date. |
+| Zeek `ssl.log` / `x509.log` field names | Taken from Zeek documentation. No live sensor has produced them here. |
+| Zeek codepoint spelling for 0x11EC | Depends on the Zeek build, so the rules match both the named form and `unknown-4588`. |
+| Schannel 36880 field names | Taken from Microsoft documentation. The event is disabled by default. |
+| `DeviceTvmCertificateInfo` / `DeviceTvmSoftwareInventory` columns | Taken from Microsoft documentation. Not run against a tenant. |
+| Application Gateway log field suffixes | They differ between the two diagnostics collection modes. Not run against a workspace in either mode. |
+| Azure Resource Graph key properties | Taken from the ARM representation of `Microsoft.KeyVault/vaults/keys`. Not run against a subscription. |
+| SPL structural discipline | 6 of 6 searches pass `make lint-spl`: each states its question, its source and whether it has run against a live indexer; the milestone is a macro; and no search filters on `="true"` in a way that would drop the `unknown` state. |
+| Splunk field names (`zeek:ssl`, `zeek:x509`, package inventory) | Taken from Zeek and Splunk documentation. Not run against an indexer. |
+| Export event shape (`ananke:*`, `ananke-splunk/1`) | `tests/test_sprint16.py` pins it field by field per sourcetype and delivers it to a loopback TLS server. |
+| Dashboard shape | 5 searches dispatched on open and 4 post-processes, none refreshing, counted from the XML. `tests/test_sprint16.py` holds it to at most 6 dispatched searches, none refreshing, every count of vulnerable keys shown with its unknown count, and reads of `ananke:*` sourcetypes of the contract's schema only. |
+| Export searches and dashboard in a live Splunk | Field extraction, rendering and search cost stay unobserved until the export runs against a real indexer (T29). |
+| Search cost at real telemetry volume | Unknown. It decides whether a search can be scheduled at all, and only a live instance can answer it. |
 
-Everything marked `[inference]` needs one `getschema` or one sample event
-before it goes into a scheduled query. That is a ten-minute job in any real
-tenant and it is not a job this repository can do on your behalf.
-
-## Deployment shape
-
-Inventory rules belong in a summary table refreshed daily or weekly, not in an
-incident queue. The useful artefact is two numbers over time: sessions or assets
-that are PQC-capable, and sessions or assets that are not. Everything else in
-this folder is instrumentation for producing those two numbers honestly.
-
+Every row that says "not run" needs one `getschema` or one sample event before
+the query goes into a schedule. That takes minutes in a real tenant, and this
+repository cannot do it on your behalf.
 
 ## Why SPL as well as KQL
 
-`[inference]` Sentinel and Splunk are the two SIEMs most likely to hold a
-detection budget in the market this targets, and content that runs in only one
-of them reaches part of it. The searches are not translations of each other. Splunk
-gets `tstats` against an accelerated data model where that is the affordable
-shape, Sentinel gets the KQL idiom, and each carries its own source assumption.
+In our judgement Sentinel and Splunk are the two SIEMs most likely to hold a
+detection budget among the regulated entities this targets, so content that
+runs in only one of them reaches part of that market. Each search is written
+for its own SIEM. Splunk gets `tstats` against an accelerated data model where
+that is the affordable shape, Sentinel gets the KQL idiom, and each carries its
+own source assumption.
 
-Two things are shared deliberately. The milestone is a macro on the Splunk side
-and a parameter in the pipeline, so the date lives in one place per system
-rather than being retyped per query. And the version thresholds behind the
-capability search come from the same primary sources as
-`ananke/inventory/pqc_capability.py`; the search reads them from a lookup so
-the SOC number and the assessment number cannot drift apart silently.
+Two things are shared. The milestone is a macro on the Splunk side and a
+parameter in the pipeline, so the date lives in one place per system. The
+version thresholds behind the capability search come from the same primary
+sources as `ananke/inventory/pqc_capability.py`, and the search reads them from
+a lookup, so the SOC's number and the assessment's number cannot drift apart
+unnoticed.
 
-The version comparison in the capability search is done on a zero-padded
-numeric key rather than by string comparison. `"3.5"` sorts below `"3.10"` as a
-string, so a truncated version would be misclassified as not capable. That
-exact defect shipped once in the pipeline (F2, sprint 6) and repeating it in
-the query language would be careless.
+The capability search compares versions on a zero-padded numeric key. As
+strings, `"3.5"` sorts below `"3.10"`, and a truncated version would be
+classified as not capable. That defect shipped once in the pipeline (F2,
+sprint 6).
 
 ## What is still missing
 
-Every field name here is `[inference]`. Both a Splunk dev instance and an Azure
-Sentinel dev tenant are obtainable (T15) and the sequence is deliberate: write
-the content first, stand both up once, validate everything in a single session.
-Validating piecemeal means writing each query twice.
+No field name outside the export rows has met live data yet. A Splunk dev
+instance and an Azure Sentinel dev tenant are both obtainable (T15). The plan
+is to stand both up once and validate everything in one session, because
+validating piecemeal means writing each query twice.
 
-There is also no backend compile step. Sigma rules parse; nothing yet shows
-they convert to a deployable query for a named target via `sigma convert`
-(T16). A buyer wants to paste a query, not an intermediate representation.
+Sigma rules parse, but nothing yet shows that `sigma convert` turns them into a
+deployable query for a named backend (T16), and the converted query is what a
+SOC pastes.
