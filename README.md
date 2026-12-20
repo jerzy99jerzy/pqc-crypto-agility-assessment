@@ -119,15 +119,15 @@ flowchart TB
 
     subgraph seam["Source seam, sources.py"]
         sel["select_targets.py<br/>classify by sector"]
-        ct["CrtShSource, modality A<br/>crtsh.py, public CT<br/>rate-limited, retried"]
+        ct["CrtShSource, modality A<br/>crtsh.py, public CT<br/>rate-limited, retried<br/>issuance history, status per host"]
         lp["LocalPemSource, modality D<br/>offline, no network peer"]
     end
 
     cp["certparse.py<br/>key, signature, validity<br/>flags True / False / None"]
-    store[("store.py<br/>data/raw/, host-level<br/>atomic, TTL, resumable<br/>git-ignored")]
+    store[("store.py<br/>data/raw/, host-level<br/>atomic, TTL, resumable<br/>hosts not collected retried<br/>git-ignored")]
 
     subgraph derive["Counting"]
-        agg["passive_cert.py<br/>sector aggregate<br/>regime, decision layer<br/>minimum bucket"]
+        agg["passive_cert.py<br/>sector aggregate<br/>with, without, not collected<br/>regime, decision layer<br/>minimum bucket"]
         hndl["hndl_score.py<br/>certificate dimensions x<br/>configured sector horizon"]
         xc["crosscheck.py<br/>reported estate vs CT"]
         keys["keys.py, modality E<br/>wrapping vs signing keys"]
@@ -450,9 +450,9 @@ pqc-crypto-agility-assessment/
 │   ├── fixture.py            #   synthetic estates: clean, partial, hostile
 │   ├── collectors/           # Modality A passive, D offline, E key inventory
 │   │   ├── sources.py        #     source seam: CT, offline PEM, and the regime each implies
-│   │   ├── crtsh.py          #     CT client, rate limited, backoff, retry
+│   │   ├── crtsh.py          #     CT client, rate limited, backoff, retry, issuance history
 │   │   ├── certparse.py      #     X.509 dimension extraction, PQC OID aware, never raises
-│   │   ├── store.py          #     idempotent per-host store, atomic writes, TTL
+│   │   ├── store.py          #     idempotent per-host store, atomic writes, TTL, collection status
 │   │   ├── disclosure.py     #     scope statement as an executable guard
 │   │   ├── select_targets.py #     ranking to targets and a committed selection manifest
 │   │   ├── crosscheck.py     #     reported estate vs public CT footprint, counts only
@@ -514,6 +514,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint14.py      #   IPv6 and byte-string guard bypasses
 │   ├── test_sprint15.py      #   layout exemption, report drift, citations, prose lint, threshold
 │   ├── test_sprint16.py      #   Splunk export, dashboard budget, prose without labels
+│   ├── test_sprint17.py      #   hosts not collected, issuance history
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
@@ -624,7 +625,19 @@ pqc-collect --targets config/targets.yaml -v
 through crt.sh, fetches the current leaf certificates and writes their
 dimensions to `data/raw/certs/<host>.json`. The raw store is git-ignored,
 host-level and resumable: on a rerun, hosts still fresh under the 7-day TTL are
-skipped.
+skipped, and a host the last run did not collect is asked for again.
+
+Each record says whether the host was collected. A host is not collected when
+crt.sh did not answer with a list of log entries, or named current
+certificates and none of them could be fetched and read; a host for which
+crt.sh holds no current certificate is collected, without a certificate. The
+run ends with a log line counting the hosts not collected. The same query
+returns expired entries too, and the record keeps every issuance as dates and a
+serial number, at most the 500 most recent (`--history-limit`), for the cadence
+metric in [`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md) (T31). Only
+current certificates are fetched. `--no-history` asks crt.sh for current
+entries only and keeps no history, which is lighter on crt.sh and leaves the
+cadence metric nothing to read.
 
 crt.sh is a free community service with rate limits. The client backs off and
 retries, so a large target list takes a long time. The first real run kept no
@@ -636,10 +649,12 @@ command under `tee`. Then aggregate to sector level:
 pqc-collect --aggregate-only
 ```
 
-This writes `data/aggregates/sectors.json` (`make aggregate`). A sector in which
-fewer hosts have a parsed certificate than the threshold the selection manifest
-recorded (default 5) is dropped, and the write is refused if a host identifier
-would reach the aggregate. A different `--min-bucket` here fails with exit 2,
+This writes `data/aggregates/sectors.json` (`make aggregate`). Each sector
+counts its observed hosts three ways: with a parsed certificate, without a
+current certificate, and not collected. A sector in which fewer hosts have a
+parsed certificate than the threshold the selection manifest recorded (default
+5) is dropped, and the write is refused if a host identifier would reach the
+aggregate. The issuance history stays in the raw store. A different `--min-bucket` here fails with exit 2,
 unless `--min-bucket-override-reason` gives the reason, which the aggregate
 records.
 
@@ -796,8 +811,11 @@ make collect aggregate score report
 
 - `command not found: pqc-score`: the venv is not active, or `make install` was
   skipped. Run `source .venv/bin/activate`, then `make install`.
-- `crt.sh unreachable after N attempts`: the service is rate-limiting or down.
-  Raise `--rate` (seconds between calls) and rerun; the store resumes.
+- `crt.sh unreachable after N attempts`, or a high count in `not collected` at
+  the end of a run: the service is rate-limiting or down. Raise `--rate`
+  (seconds between calls) and rerun; the store resumes, and the rerun asks only
+  for the hosts not yet collected. If crt.sh keeps timing out on large
+  histories, `--no-history` makes each query smaller.
 - `preflight failed: OpenSSL 3.0.x cannot offer X25519MLKEM768`: expected on
   older OpenSSL. Only Stage 5 needs 3.5.
 - `DisclosureViolation` on report or aggregate: a host identifier reached the
@@ -816,8 +834,6 @@ make collect aggregate score report
 Known gaps that change the published numbers, each with its item in
 [`TODO.md`](./TODO.md):
 
-- The aggregate cannot tell a host with no certificate in CT from a host the
-  run never reached (T20).
 - Sector classification is keyword-based, so rule order is a free parameter
   that moves published counts (T7, T21).
 - No handshake record is committed and no `self` host is declared (T1, T2).

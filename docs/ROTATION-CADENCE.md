@@ -1,6 +1,7 @@
 # Rotation cadence as a crypto-agility proxy
 
-Status: proposal, not implemented
+Status: proposal. Collection keeps the issuance history from 0.17.0; the
+metric itself is not implemented (T31).
 Drafted: 2026-08-06
 Companion document: `COMPETITORS.md`
 
@@ -118,7 +119,11 @@ change mechanism works. It can be read only if historical records are retained.
 The metric needs historical issuance records. A collection run filtered to
 currently valid certificates discards the rows the metric reads, so retention
 scope has to be decided before the first real run, or the run has to be
-repeated.
+repeated. From 0.17.0 the collector keeps them: one query per host with expired
+entries included, every issuance kept once per serial as `not_before`,
+`not_after`, `entry_timestamp`, serial and issuing CA id, at most the 500 most
+recent per host. The dates come from the metadata surface, so no past
+certificate is fetched. A run with `--no-history` keeps none.
 
 ## Open questions
 

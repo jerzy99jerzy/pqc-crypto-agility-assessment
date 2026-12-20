@@ -2,8 +2,10 @@
 
 Project codename: ANANKE.
 
-Version 1.3, 2026-12-20: the diagram names what each source records in place
-of provenance labels, and the guard node lists fingerprints, which it has
+Version 1.4, 2026-12-20: the CT source keeps issuance history and a collection
+status per host, the store retries hosts not collected, and the aggregate counts
+three host outcomes (0.17.0). Version 1.3 (2026-12-20): the diagram names what
+each source records in place of provenance labels, and the guard node lists fingerprints, which it has
 rejected since 0.15.6. Version 1.2 (2026-11-29) added the Splunk export, the
 first component that sends assessment output to a network peer, at an address
 the operator configures. Version 1.1 (2026-11-15) added the cross-check, the key
@@ -25,7 +27,7 @@ under, which a sequence diagram does not show.
 flowchart TD
     subgraph IN["Input: whatever produces certificate bytes"]
         RANK["Tranco ranking<br/>select_targets.py"] -->|"pinned, hashed"| TGT["targets.yaml<br/>sector -> domains"]
-        TGT --> CTS["CrtShSource<br/>modality A, read from CT"]
+        TGT --> CTS["CrtShSource<br/>modality A, read from CT<br/>issuance history, status per host"]
         CTS <-->|"only network peer"| CT[("crt.sh<br/>public CT log")]
         FIX["fixture.py<br/>clean / partial / hostile"] --> DIR["directory of PEM/DER"]
         OWN["operator's own dump"] --> DIR
@@ -34,13 +36,13 @@ flowchart TD
 
     CTS --> PARSE
     PEM --> PARSE["certparse.parse_certificate<br/>never raises, vuln flags tri-state"]
-    PARSE --> STORE[("HostStore<br/>data/raw, git-ignored<br/>atomic write, TTL, resumable")]
+    PARSE --> STORE[("HostStore<br/>data/raw, git-ignored<br/>atomic write, TTL, resumable<br/>hosts not collected retried")]
 
     CFG["config.py<br/>milestone from weights.yaml"] -.-> AGG
     CFG -.-> SCORE
 
     STORE --> REG["_regime: one modality per store<br/>mixed store refuses to aggregate"]
-    REG --> AGG["aggregate: sector counts, decision layer<br/>suppression relaxed only for first party"]
+    REG --> AGG["aggregate: sector counts, decision layer<br/>with, without, not collected<br/>suppression relaxed only for first party"]
     STORE --> SCORE["hndl_score.py<br/>certificate dimensions x<br/>configured sector horizon"]
     STORE --> XC["crosscheck.py<br/>reported estate vs CT, counts"]
 
@@ -80,14 +82,14 @@ flowchart TD
 | Block | What it is | Read |
 | --- | --- | --- |
 | `select_targets.py` | Ranking to target list, pinned and hashed so a run is reproducible; emits a manifest with counts and hashes, never names | `MECHANISMS.md` §1 |
-| `CrtShSource` | Third-party estate through public Certificate Transparency. Rate-limited, retried, and the only component that speaks to a third-party service | `MECHANISMS.md` §2, §3 |
+| `CrtShSource` | Third-party estate through public Certificate Transparency. Rate-limited, retried, and the only component that speaks to a third-party service. One query per host keeps the issuance history and the current certificates; a host it fails to read is marked not collected | `MECHANISMS.md` §2, §3 |
 | `LocalPemSource` | The operator's own certificates, offline, no network peer. Host identity from the signed subject, never the filename | `MECHANISMS.md` §2 |
 | `fixture.py` | Three synthetic estates including two adversarial ones, so the offline path runs before a client exists | `THREAT-MODEL.md`, A3 |
 | `certparse.parse_certificate` | PEM or DER to a flat record. Never raises; an unrecognised algorithm resolves to `None`, never `False` | `MECHANISMS.md` §3 |
-| `HostStore` | One file per host, atomic write, TTL freshness, resumable at host granularity. Git-ignored and never committed | `MECHANISMS.md` §4 |
+| `HostStore` | One file per host, atomic write, TTL freshness, resumable at host granularity; a host not collected is never fresh. Git-ignored and never committed | `MECHANISMS.md` §4 |
 | `_regime` | Resolves one store to one modality, provenance and first-party flag. A store holding two modalities refuses to aggregate | `MECHANISMS.md` §2 |
 | `config.py` | Reads the milestone from `weights.yaml` in one place, so every consumer computes against the same date | `MECHANISMS.md` §5, §7 |
-| `aggregate` | Host records to sector counts and the decision layer. Minimum bucket size counted on hosts with a certificate, read from the selection manifest, relaxed only when a source asserted a first-party estate | `MECHANISMS.md` §5 |
+| `aggregate` | Host records to sector counts and the decision layer, every observed host counted once as with a certificate, without one, or not collected. Minimum bucket size counted on hosts with a certificate, read from the selection manifest, relaxed only when a source asserted a first-party estate | `MECHANISMS.md` §5 |
 | disclosure guard | The scope statement as executable code, on structured output and on committed prose. Fails closed | `MECHANISMS.md` §6; `THREAT-MODEL.md`, A1 |
 | `hndl_score.py` | Exposure years against the configured milestone, read from the raw store, weights from config, sector horizon named as an assumption | `MECHANISMS.md` §7 |
 | `handshake_demo.py` | The one component that sends packets to a named host, restricted to hosts declared `self` or `reference` | `MECHANISMS.md` §8; `THREAT-MODEL.md`, A4 |

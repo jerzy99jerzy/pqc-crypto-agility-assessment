@@ -17,10 +17,17 @@ Operational notes:
     Default rate is deliberately low; be a good citizen or run your own CT
     log-tailer.
   - Only leaf certificates matching the queried name are retained.
+  - An answer that is not a JSON list is a failed request, never an empty
+    result. Until 0.17.0 `search` returned [] for it, and a host whose query
+    failed that way was counted as a host without a certificate (T20).
+  - Issuance history comes from the metadata surface alone. The interval
+    between issuances needs `not_before`, `not_after` and the serial, which the
+    metadata carries, so reading history costs no certificate fetch.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import random
 import time
@@ -36,6 +43,21 @@ USER_AGENT = (
     "(passive CT collection; contact via repository issues)"
 )
 RETRY_STATUS = {429, 500, 502, 503, 504}
+
+# Fields kept per issuance in a host's history. Nothing here names the host:
+# the record that holds the history is keyed by host already, and the
+# aggregate never reads this list.
+HISTORY_FIELDS = ("serial_number", "not_before", "not_after", "entry_timestamp",
+                  "issuer_ca_id")
+
+
+class CrtShResponseError(RuntimeError):
+    """crt.sh answered, and the answer is not a list of log entries.
+
+    Under load crt.sh sometimes answers with an HTML error page, or with
+    nothing, and a status of 200. Reading either as "no certificates" turns a
+    failed request into a finding about the host.
+    """
 
 
 @dataclass
@@ -97,7 +119,12 @@ class CrtShClient:
         raise RuntimeError(f"crt.sh unreachable after {self.max_retries} attempts: {last_exc}")
 
     def search(self, domain: str, exclude_expired: bool = True) -> list[dict]:
-        """Return CT log entry metadata for a domain (identity match, not wildcard sweep)."""
+        """Return CT log entry metadata for a domain (identity match, not wildcard sweep).
+
+        An empty list means crt.sh answered and holds no entry for the name. An
+        answer that is empty, is not JSON, or is JSON but not a list raises
+        CrtShResponseError, because none of them says anything about the host.
+        """
         import json
 
         params = {"q": domain, "output": "json"}
@@ -106,12 +133,16 @@ class CrtShClient:
         url = self.BASE + "?" + urllib.parse.urlencode(params)
         raw = self._get(url)
         if not raw.strip():
-            return []
+            raise CrtShResponseError(f"crt.sh returned an empty body for {domain}")
         try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            log.warning("crt.sh returned non-JSON for %s (len=%d)", domain, len(raw))
-            return []
+            entries = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise CrtShResponseError(
+                f"crt.sh returned {len(raw)} bytes that are not JSON for {domain}") from exc
+        if not isinstance(entries, list):
+            raise CrtShResponseError(
+                f"crt.sh returned JSON that is not a list for {domain}")
+        return entries
 
     def fetch_certificate(self, crtsh_id: int) -> bytes:
         """Fetch a single certificate as PEM by crt.sh internal id."""
@@ -136,3 +167,65 @@ def select_current_leaves(entries: list[dict], limit: int = 3) -> list[dict]:
         if len(out) >= limit:
             break
     return out
+
+
+def _when(value) -> dt.datetime | None:
+    """A crt.sh timestamp as an aware UTC datetime, or None when unreadable.
+
+    crt.sh writes ISO 8601 without a zone; the log runs on UTC.
+    """
+    if not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.UTC)
+
+
+def current_entries(entries: list[dict], now: dt.datetime | None = None) -> list[dict]:
+    """Keep the entries still valid at `now`.
+
+    This is what `exclude=expired` does on the server, done locally, so one
+    query can serve both the current posture and the history. An entry whose
+    `not_after` cannot be read is kept: the certificate fetched for it carries
+    its own validity, and dropping it would hide a current certificate.
+    """
+    now = now or dt.datetime.now(dt.UTC)
+    kept = []
+    for e in entries:
+        until = _when(e.get("not_after"))
+        if until is None or until > now:
+            kept.append(e)
+    return kept
+
+
+def _logged(row: dict) -> str:
+    """Sort key for a log entry's time; an entry without one sorts last."""
+    return str(row.get("entry_timestamp") or "9999")
+
+
+def issuance_history(entries: list[dict], limit: int = 500) -> tuple[list[dict], bool]:
+    """One row per issuance, oldest first, and whether the list was cut.
+
+    A certificate appears in the log twice, as a precertificate and as the
+    certificate, under one serial number; the row is kept once, with the
+    earliest log entry. When more than `limit` issuances remain, the most
+    recent ones are kept, because the cadence metric reads the recent window.
+    """
+    by_serial: dict[str, dict] = {}
+    for e in entries:
+        serial = str(e.get("serial_number") or e.get("id") or "")
+        if not serial:
+            continue
+        row = {k: e.get(k) for k in HISTORY_FIELDS}
+        row["serial_number"] = serial
+        known = by_serial.get(serial)
+        if known is None or _logged(row) < _logged(known):
+            by_serial[serial] = row
+    rows = sorted(by_serial.values(),
+                  key=lambda r: (str(r.get("not_before") or ""), r["serial_number"]))
+    truncated = len(rows) > limit
+    if truncated:
+        rows = rows[-limit:]
+    return rows, truncated

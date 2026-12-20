@@ -3,7 +3,8 @@
 Design constraints:
   - one file per host, keyed by host, so a rerun is resumable at host granularity
   - write via tmp file + os.replace (atomic on POSIX within the same filesystem)
-  - TTL-based freshness so reruns do not re-hit upstream APIs
+  - TTL-based freshness so reruns do not re-hit upstream APIs; a host the last
+    run did not collect is never fresh, so the next run asks for it again
   - raw store lives under data/raw/ which is git-ignored; only sector-level
     aggregates are ever committed
 """
@@ -20,6 +21,30 @@ from pathlib import Path
 from typing import Any
 
 _SAFE = re.compile(r"[^a-z0-9._-]+")
+
+COLLECTED = "collected"
+NOT_COLLECTED = "not_collected"
+
+
+def collection_status(record: dict[str, Any]) -> str:
+    """Whether a host record holds what the source could read about the host.
+
+    `collected`: the source answered. A host with no certificate under that
+    answer is a host without a certificate, which is a finding about the host.
+    `not_collected`: the source did not answer, or it named certificates and
+    none of them could be read, which is a finding about the run.
+
+    Sources write the status from 0.17.0. A record written earlier carries
+    none, and is read as not collected when it holds errors and no parsed
+    certificate, because that is what such a record meant.
+    """
+    status = record.get("collection_status")
+    if status in (COLLECTED, NOT_COLLECTED):
+        return str(status)
+    parsed = [c for c in record.get("certificates") or [] if not c.get("parse_error")]
+    if record.get("errors") and not parsed:
+        return NOT_COLLECTED
+    return COLLECTED
 
 
 # Filesystem limits are typically 255 bytes per name. A subject CN is capped at
@@ -49,10 +74,20 @@ class HostStore:
         return self.root / f"{host_key(host)}.json"
 
     def is_fresh(self, host: str) -> bool:
+        """True when a collected record for the host is younger than the TTL.
+
+        A record the last run failed to collect is never fresh. Until 0.17.0
+        freshness read the file's age alone, so a host whose query had failed
+        was skipped by every rerun inside the TTL and stayed counted as a host
+        without a certificate (T20).
+        """
         p = self.path_for(host)
         if not p.exists():
             return False
-        return (time.time() - p.stat().st_mtime) < self.ttl
+        if (time.time() - p.stat().st_mtime) >= self.ttl:
+            return False
+        record = self.read(host)
+        return record is not None and collection_status(record) == COLLECTED
 
     def read(self, host: str) -> dict[str, Any] | None:
         p = self.path_for(host)
