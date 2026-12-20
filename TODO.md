@@ -221,6 +221,10 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Public prose: documents, detection headers, comments and both report formats
+  say where a claim comes from in the sentence, with no bracketed labels; the
+  prose lint fails on one anywhere in the tree, and a test holds the README's
+  provenance values to the values the code emits (0.16.1)
 - Splunk export: the committed aggregates as HEC events under the contract
   `ananke-splunk/1`, every event guarded alone, a review file re-guarded before
   it is sent, verified https only, and a dashboard with two searches over the
