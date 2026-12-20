@@ -3,6 +3,84 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.16.1] - 2026-12-20
+
+The documents say where each claim comes from in the sentence that carries it.
+No committed aggregate changed. The report's wording changed, and three notes
+the generators write into future artefacts are reworded: the selection bias
+note, the capability caveats and the scoring provenance note.
+
+### Fixed
+- **A public repository carried the register of private working notes.** 128
+  bracketed provenance and status labels stood in 15 of 21 markdown files,
+  twelve more in the headers of eleven SPL, KQL and dashboard files, and the
+  report a client reads opened with a legend for decoding them and put one in
+  the heading of each data section. A label asked the reader to trust a tag the
+  reader could not check. Every document, header and comment now says what a
+  claim rests on: the command that produced the number, the document it was
+  read from, or that it has not run against live data yet, with the TODO item
+  that will run it. The `provenance` field in output records and export events
+  is unchanged.
+- **The README listed six provenance values, and the code emits seven.**
+  `not_applicable`, the value BoringSSL's capability threshold carries, was in
+  no document. The README's Provenance field section lists all seven, and
+  `test_the_readme_lists_the_provenance_values_the_code_emits` holds the list
+  to the values the code and its configuration emit.
+- **Both report formats printed provenance as labels.** The markdown report's
+  legend and its labelled headings give way to one sentence at the top and a
+  sentence in each data section. The HTML report's `measured` chips and the
+  provenance value in its header give way to a sentence saying where the counts
+  come from, and the capability table's threshold column says in words where
+  each threshold comes from.
+- **The SPL validator required a bracketed status.** `tests/validate_spl.py`
+  reads the status sentence and fails one that does not say whether the search
+  has run against a live indexer.
+
+### Changed
+- `tests/lint_prose.py` fails on a bracketed provenance or status label in any
+  tracked text file, bare or in a code span, including the inflections a writer
+  reaches for when the word is banned. `config/classification.yaml` is exempt
+  while its SHA-256 matches the one the committed selection manifest records:
+  editing its comment would cut the 2026-08-06 run off from the ruleset behind
+  it.
+- A prose pass over every tracked document against the rules for public text:
+  a rhetorical contrast only where a reader really held the rejected view, no
+  paragraph that ends by restating itself, no stock words such as "honest",
+  "genuinely", "load-bearing" or "deliberately", and a link at the first
+  mention of a third-party tool: crt.sh, Tranco, OpenSSL, pySigma and the
+  Splunk HTTP Event Collector. `tranco-list.eu` and `openssl-library.org` join
+  the prose citation allowlist.
+- `ENGINEERING.md` gets a wording pass on stock words and measurement
+  vocabulary only. Its rule formulations are shared with the copies in other
+  repositories and change with a new edition of the standard. Section 14
+  records this repository's departure from section 4.
+- `docs/DECISIONS.md` records the decision; `CONTRIBUTING.md`, `CLAUDE.md` and
+  the pull request template state the rule; `docs/ARCHITECTURE.md` 1.3,
+  `docs/MECHANISMS.md` 2.2, `docs/METHODOLOGY.md` 15.1, `docs/THREAT-MODEL.md`
+  2.3, `docs/MVP.md` 1.3 and `docs/SPLUNK.md` 1.1 carry it. `docs/report.md` is
+  regenerated.
+
+### Known limits
+- The committed selection manifest is the record of the 2026-08-06 run and keeps
+  its bias note as written, so the regenerated report still ends that note with
+  a sentence the generator no longer writes. The next run replaces it.
+- `config/classification.yaml` keeps its one label, for the hash above.
+- Earlier changelog entries keep their wording apart from labels and stock
+  words, because they record what each release said.
+- Whether section 4 of the standard changes for every repository is open, with
+  the rest of section 14 (T28).
+
+### Verified
+- `make verify`: 419 passed, coverage 82.86%, with zsh 5.9 and bash present, so
+  the README's Stage 7 blocks ran in both shells.
+- 32 of the 37 new tests fail against 0.16.0. The five that pass are the
+  markdown inputs the old lint already refused, labels outside its closed set,
+  and the negative control for links, checkboxes and indexing.
+- The new lint applied to the 0.16.0 tree finds 166 labels: 128 in markdown, 12
+  in detection headers, 14 in the report builder, 6 in code comments and
+  configuration, and 6 in tests. On this tree it finds none outside the exempt
+  ruleset.
+
 ## [0.16.0] - 2026-11-29
 
 The assessment can be exported to Splunk. No aggregate, score or report text
