@@ -8,7 +8,7 @@ Pipeline:
     targets.yaml (sector -> domains)
       -> crt.sh metadata
       -> leaf certificate fetch
-      -> certparse dimensions            [measured]
+      -> certparse dimensions            (read from the certificate)
       -> data/raw/certs/<host>.json      (git-ignored, host-level)
       -> data/aggregates/sectors.json    (committed, sector-level only)
 

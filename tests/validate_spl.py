@@ -7,11 +7,16 @@ implying they were checked. That is the failure mode this project treats as
 worse than having no check at all.
 
 What can be verified without an indexer is discipline, so that is what is
-verified: every search carries its question, its source assumption, and an
-explicit validation status; the milestone is referenced as a macro rather than
-retyped; and no search silently drops the `unknown` state, because a filter
-written as `="true"` reports an unrecognised algorithm as safe and that is the
-one defect class this whole repository exists to avoid.
+verified: every search carries its question, its source assumption, and a
+validation status that says in words whether the search has run against a live
+indexer; the milestone is referenced as a macro rather than retyped; and no
+search silently drops the `unknown` state, because a filter written as
+`="true"` reports an unrecognised algorithm as safe and that is the one defect
+class this whole repository exists to avoid.
+
+Until 0.16.0 the status was a bracketed label. The sentence replaced it in
+0.16.1, and the check reads the sentence: a status that does not say whether
+the search ran against a live indexer fails.
 
 Run through `make spl-check`. Exits non-zero on any failure.
 """
@@ -26,8 +31,27 @@ SPL_DIR = Path(__file__).resolve().parents[1] / "detection" / "spl"
 REQUIRED_HEADER = (
     ("question", re.compile(r"^\*\s*Question:", re.M)),
     ("source assumption", re.compile(r"^\*\s*Source:", re.M | re.I)),
-    ("validation status", re.compile(r"^\*\s*Validation status:\s*\[(measured|inference)\]", re.M)),
 )
+
+STATUS_RE = re.compile(r"^\*\s*Validation status:\s*(.*)$")
+LIVE_STATEMENT_RE = re.compile(r"\b(?:ran|run) against a live indexer\b")
+
+
+def validation_status(text: str) -> str | None:
+    """The status sentence with its continuation lines joined, or None."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        match = STATUS_RE.match(line)
+        if not match:
+            continue
+        parts = [match.group(1)]
+        for following in lines[i + 1:]:
+            stripped = following.strip()
+            if not stripped.startswith("*") or stripped == "*":
+                break
+            parts.append(stripped.lstrip("*").strip())
+        return " ".join(p for p in parts if p)
+    return None
 
 # A hard-coded milestone in a query is a fifth place the date has to be changed.
 HARDCODED_MILESTONE = re.compile(r'"20(2[89]|3[0-9])-\d{2}-\d{2}"')
@@ -44,6 +68,12 @@ def check(path: Path) -> list[str]:
     for label, pattern in REQUIRED_HEADER:
         if not pattern.search(text):
             problems.append(f"missing {label} in the header comment")
+    status = validation_status(text)
+    if status is None:
+        problems.append("missing validation status in the header comment")
+    elif not LIVE_STATEMENT_RE.search(status):
+        problems.append("the validation status does not say whether the search "
+                        "has run against a live indexer")
 
     # Content checks run over the search body only. Running them over the whole
     # file flagged this repository's own comment warning against the

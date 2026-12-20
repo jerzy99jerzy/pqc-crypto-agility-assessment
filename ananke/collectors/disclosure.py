@@ -230,6 +230,8 @@ _PROSE_CITATIONS = frozenset({
     "list.nist.gov",                   # the forum's list domain, inside that URL
     "docs.paloaltonetworks.com",       # vendor PQC detection documentation
     "help.splunk.com",                 # HEC endpoints, status codes, field extraction
+    "openssl-library.org",             # OpenSSL release strategy, 3.5 LTS end of support
+    "tranco-list.eu",                  # the Tranco ranking the selection stage reads
 })
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -1,20 +1,21 @@
 * Question: which observed certificates use a quantum-vulnerable key AND remain
 * valid past the compliance milestone?
 *
-* The conjunction is the point. A vulnerable key on a certificate expiring next
-* quarter is handled by normal renewal; a vulnerable key valid past the
-* milestone has no renewal scheduled that would replace it, and each one is a
-* deliberate change. That split is the same one the assessment pipeline
-* produces in `self_resolving_via_rotation` vs `intervention_required`, so the
-* SOC number and the assessment number are comparable by construction.
+* The search needs both conditions. Normal renewal handles a vulnerable key on
+* a certificate that expires next quarter. A vulnerable key valid past the
+* milestone has no scheduled renewal that would replace it, so each one is a
+* change someone has to make. The assessment pipeline makes the same split, as
+* `self_resolving_via_rotation` and `intervention_required`, so the SOC's number
+* and the assessment's number can be compared directly.
 *
-* Milestone is a macro so it tracks configuration rather than being retyped in
+* The milestone is a macro, so it follows configuration and is not retyped in
 * four searches. Define in macros.conf:
 *   [pqc_milestone]
 *   definition = 2030-12-31
 *
 * Source: Zeek/Corelight x509.log.
-* Validation status: [inference] - field names from Zeek documentation.
+* Validation status: field names come from Zeek documentation; not run against
+* a live indexer.
 
 index=zeek sourcetype=zeek:x509 earliest=-1d@d latest=@d
 | eval milestone=strptime("`pqc_milestone`", "%Y-%m-%d")

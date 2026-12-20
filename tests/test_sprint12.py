@@ -156,7 +156,7 @@ def test_spl_lint_catches_a_dropped_unknown_state(tmp_path, monkeypatch):
 
     bad = tmp_path / "bad.spl"
     bad.write_text(
-        "* Question: x\n* Source: y\n* Validation status: [inference]\n"
+        "* Question: x\n* Source: y\n* Validation status: not run against a live indexer.\n"
         'index=z | where quantum_vulnerable="true"\n', encoding="utf-8")
     problems = lint.check(bad)
     assert any("unknown" in p for p in problems)
@@ -170,7 +170,7 @@ def test_spl_lint_ignores_the_anti_pattern_when_it_appears_in_a_comment(tmp_path
 
     good = tmp_path / "good.spl"
     good.write_text(
-        "* Question: x\n* Source: y\n* Validation status: [inference]\n"
+        "* Question: x\n* Source: y\n* Validation status: not run against a live indexer.\n"
         '* A filter written as quantum_vulnerable="true" would drop unknown.\n'
         'index=z | where quantum_vulnerable!="false"\n', encoding="utf-8")
     assert lint.check(good) == []

@@ -1,30 +1,29 @@
 # Competitive landscape
 
 Review date: 2026-08-06, links re-checked 2026-11-15
-Status: first pass, four targeted web searches, not a systematic review
+Status: a first pass of four targeted web searches; no systematic review yet
 Companion document: `ROTATION-CADENCE.md`
 
-Provenance: `[measured]` applies to the existence and self-described
-capabilities of the named projects, taken from their own documentation. It does
-not apply to the completeness of this list, nor to whether any of these tools
-work as advertised. `[not found]` means searched for and not located, which is
-not the same as absent.
+The existence and self-described capabilities of the named projects come from
+their own documentation. Nothing here says the list is complete, and no tool
+was run to check that it works as advertised. "Not found" below means searched
+for and not located, which is weaker evidence than absence.
 
-The first pass did not record links. Entries with a link below were located
-again on 2026-11-15; entries without one stand as `[reported]` from the first
-pass. Nothing here has been executed or evaluated hands-on.
+The first pass did not record links. Entries with a link were located again on
+2026-11-15; entries without one come from the first pass and have not been
+checked since. Nothing here has been executed or evaluated hands-on.
 
 ## Why this file exists
 
-`docs/` previously asserted that the project's differentiators were the
-repeatable method, the provenance discipline and the ethics posture. That
-assertion was made without a competitor review. This file is the review, and it
-does not support the assertion in that form.
+Until this review, `docs/` asserted that the project's differentiators were the
+repeatable method, the provenance discipline and the ethics posture, without
+having looked at competitors. The review does not support that assertion in
+that form.
 
 ## Layer 1: commercial cryptographic inventory and CBOM platforms
 
-`[reported]` A consolidated category rather than a set of individual
-competitors. Published vendor comparisons cover CBOM Secure, IBM, Keyfactor,
+From the first pass, without links. This is a consolidated category of
+products. Published vendor comparisons cover CBOM Secure, IBM, Keyfactor,
 SandboxAQ and CryptoNext, with discovery methods spanning passive network
 capture, agent-based host scanning and static source analysis. AppViewX ships a
 PQC assessment tool that emits a CycloneDX CBOM and a readiness score from code,
@@ -38,15 +37,15 @@ with product teams.
 
 ## Layer 2: advisory
 
-`[reported]` Accenture, Deloitte, EY, PwC, KPMG, Wipro, Capgemini, NTT Data and
-DXC all have quantum-safe practices at varying maturity. Specialist
-consultancies sell the exact shape of MVP-B: cryptographic discovery and
-inventory, followed by a gap analysis and a phased migration roadmap.
+From the first pass, without links. Accenture, Deloitte, EY, PwC, KPMG, Wipro,
+Capgemini, NTT Data and DXC all have quantum-safe practices at varying maturity.
+Specialist consultancies sell the exact shape of MVP-B: cryptographic discovery
+and inventory, followed by a gap analysis and a phased migration roadmap.
 
 **Implication.** This is the closest competitor to the productized assessment
 path, and the one with existing board-level access. A partnership with a
-consultancy would make it both the distribution channel and the substitute
-good.
+consultancy would make the same firm the distribution channel and the
+substitute.
 
 ## Layer 3: open source
 
@@ -76,17 +75,17 @@ Two projects overlap directly with this repository's architecture:
 All six repositories were reachable on 2026-11-15; their descriptions above are
 from the first pass.
 
-**Implication, and the important one.** The ethics and scope-guard posture is
-not a differentiator. Another project reached the same design independently and
-shipped it with an ownership attestation gate. The posture remains correct and
-worth keeping. It is not a moat.
+**Implication.** The ethics and scope-guard posture does not differentiate this
+project: qProbe reached the same design independently and shipped it behind an
+ownership attestation gate. The posture stays because it is correct, and it
+gives no commercial advantage.
 
 ## Layer 4: published research on passive and certificate posture
 
-`[reported]` The first pass recorded a 2026 paper analysing a CT-derived TLS
-dataset for one national estate, with RSA a large majority of public keys. Its
-citation was not recorded, and two searches on 2026-11-15 did not locate it, so
-its figures are not repeated here.
+The first pass recorded a 2026 paper analysing a CT-derived TLS dataset for one
+national estate, with RSA a large majority of public keys. Its citation was not
+recorded, and two searches on 2026-11-15 did not locate it, so its figures are
+not repeated here.
 
 Two published measurements were located for this revision:
 
@@ -100,17 +99,16 @@ Two published measurements were located for this revision:
 
 **Implication.** The headline passive finding, a public-key population that is
 almost entirely RSA and ECC with no post-quantum certificates, is already
-published. A report cannot be built on it.
+published. A report built on it would repeat published work.
 
 ## Layer 5: SOC-native detection content
 
-`[not found, which is weak evidence of absence]` A keyword search surfaced no
-PQC-specific detection rules in SigmaHQ and no public Sentinel content pack for
-vulnerable cryptography. This has not been verified by grepping the rule
-repository, which is the check that would settle it.
+A keyword search found no PQC-specific detection rules in SigmaHQ and no public
+Sentinel content pack for vulnerable cryptography. A keyword search that finds
+nothing is weak evidence. Grepping the rule repository would settle it, and that
+has not been done.
 
-The space is being occupied from the vendor side rather than the content side.
-Palo Alto NGFWs
+Vendors are filling the space with product features. Palo Alto NGFWs
 [detect, log and optionally block](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/decryption/post-quantum-cryptography-detection-and-control)
 TLS 1.3 sessions using post-quantum and hybrid algorithms, driven from
 decryption policy.
@@ -126,10 +124,9 @@ sources.
 1. **The detection layer**, narrowed as above. Still the thinnest-served area
    and still the stated wedge.
 2. **Rotation cadence as a migration-capability proxy**, specified in
-   `ROTATION-CADENCE.md`. `[not found]` No tool or paper in this pass reports
-   issuance cadence as a capability signal for third-party estates. This is the
-   only unclaimed element the review located, which raises its weight relative
-   to everything else in the backlog.
+   `ROTATION-CADENCE.md`. No tool or paper found in this pass reports issuance
+   cadence as a capability signal for third-party estates. It is the only
+   unclaimed element the review located.
 
 ## What does not survive
 
@@ -140,8 +137,7 @@ sources.
 
 ## Open items
 
-- Grep SigmaHQ and the Sentinel content hub directly, to convert Layer 5 from
-  `[not found]` to a measured statement.
+- Grep SigmaHQ and the Sentinel content hub directly, to settle Layer 5.
 - Install and run `open-quantum-secure` and `pqcscan` against a reference target
   to establish what they produce, rather than what their READMEs claim.
 - Re-locate the CT-derived national-estate paper from the first pass, or drop

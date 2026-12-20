@@ -50,21 +50,21 @@ Finished items move to the list at the end with the release they landed in.
 
 ### T1 Active handshake success path, live execution
 - Status: `blocked-external`
-- Blocker `[reported]` as of 2026-08-06: no OpenSSL 3.5 client in any
-  environment used to build this. The probe refuses to run below 3.5 by design.
+- Blocker, as reported on 2026-08-06: no OpenSSL 3.5 client in any environment
+  used to build this. The probe refuses to run below 3.5.
 - Done in sprint 4: output parser split from the subprocess call and tested
   against synthetic transcripts (`tests/test_handshake.py`), so a real result
   will be read correctly once a 3.5 client exists.
 - Acceptance test: `make handshake` against `cloudflare.com` returns a record
   with `pqc_hybrid_negotiated: true` and `openssl_returncode: 0`, and the record
   is committed where `lint-disclosure` can check it.
-- Conflict to resolve first: the record names allowlisted hosts by design, and
-  `tests/lint_disclosure.py` walks every file under `data/aggregates/` with the
-  structural guard, which rejects the `host` key. Committing the record there
-  turns the gate red (probed 2026-11-15). Either the lint admits allowlisted
-  hosts in that one file, or the record lives elsewhere.
-- Fixtures in `tests/fixtures/` are synthetic and labelled as such. They are not
-  evidence about any host.
+- Conflict to resolve first: the record names the allowlisted hosts it probed,
+  and `tests/lint_disclosure.py` walks every file under `data/aggregates/` with
+  the structural guard, which rejects the `host` key. Committing the record
+  there turns the gate red (probed 2026-11-15). Either the lint admits
+  allowlisted hosts in that one file, or the record lives elsewhere.
+- Fixtures in `tests/fixtures/` are synthetic and say so in their docstring.
+  They are no evidence about any host.
 
 ### T2 Declare operator-owned infrastructure under `self`
 - Status: `blocked-external`
@@ -75,8 +75,8 @@ Finished items move to the list at the end with the release they landed in.
   host, `make handshake` produces a record for it, and it appears in the
   report's active section.
 - Privacy note: this repository is public, so naming own infrastructure here
-  publishes it. `lint_disclosure` will not block it, because allowlisted hosts
-  are permitted by design.
+  publishes it. `lint_disclosure` will not block it, because it admits
+  allowlisted hosts.
 
 ### T3 Censys / Shodan passive enrichment
 - Status: `blocked-external`
@@ -109,25 +109,25 @@ Finished items move to the list at the end with the release they landed in.
 
 ### T4 Verify Defender, Sentinel and Resource Graph schema against a live tenant
 - Status: `ready` (unblocked by T15)
-- The KQL columns are `[inference]` from documentation. Scope:
-  `DeviceTvmCertificateInfo`, `DeviceTvmSoftwareInventory`, Application Gateway
-  access log field naming, Resource Graph key properties.
+- The KQL columns come from Microsoft documentation and have not run against a
+  tenant. Scope: `DeviceTvmCertificateInfo`, `DeviceTvmSoftwareInventory`,
+  Application Gateway access log field naming, Resource Graph key properties.
 - Acceptance test: each query run once with `getschema` (or a sample event) in
-  a real tenant and its validation-status row in `detection/README.md` moved
-  from `[inference]` to `[measured]`.
+  a real tenant, and its validation-status row in `detection/README.md`
+  rewritten to say when and where it ran.
 
 ### T15 Vendor dev instances: Splunk and Azure Sentinel
 - Status: `ready` (was the blocker behind T4 and half of MVP-C)
-- Both are obtainable through existing vendor relationships rather than
-  purchased or trialled.
+- Both are obtainable through existing vendor relationships, with no purchase
+  or trial.
 - Sequence: write the detection content first, stand both instances up once,
   and validate everything in a single session. Validating piecemeal means
   writing each query twice.
-- Acceptance test: every row in `detection/README.md` marked `[inference]` for
-  field names moves to `[measured]` with the command that produced it recorded
-  (`getschema` for KQL, `| fieldsummary` or a sample event for SPL). Rows that
-  cannot be validated stay `[inference]` and say why. The same session records
-  what each scheduled query costs at real telemetry volume.
+- Acceptance test: every row in `detection/README.md` whose field names come
+  from documentation is rewritten to record the live run and the command that
+  produced it (`getschema` for KQL, `| fieldsummary` or a sample event for SPL).
+  A row that cannot be validated says why. The same session records what each
+  scheduled query costs at real telemetry volume.
 
 ### T29 Run the Splunk export against a live indexer
 - Status: `ready` (needs a Splunk the maintainer runs, not a client's; can
@@ -144,9 +144,9 @@ Finished items move to the list at the end with the release they landed in.
   per sourcetype lists every field of the contract table in `docs/SPLUNK.md`;
   the dashboard pasted unchanged, every panel rendering, with the number of
   searches dispatched on open observed; the `--check` answer recorded. Each
-  Splunk-side row in `docs/SPLUNK.md` and `detection/README.md` then moves to
-  `[measured]` with the command that produced it, or stays `[inference]` and
-  says why.
+  Splunk-side statement in `docs/SPLUNK.md` and `detection/README.md` is then
+  rewritten to record the live run and the command behind it, or says why it
+  could not be checked.
 
 ### T16 Sigma to backend compilation
 - Status: `ready`
@@ -207,10 +207,11 @@ Finished items move to the list at the end with the release they landed in.
 
 ### T28 Converge with the portfolio standard, or keep the departures
 - Status: `decision`
-- `ENGINEERING.md` section 14 lists four places this repository departs from
+- `ENGINEERING.md` section 14 lists five places this repository departs from
   the standard it carries: rebase merge where the standard squashes,
   `enforce_admins` where it keeps the bypass, three-segment versions where the
-  sibling repositories use four, and three gate targets it does not run.
+  sibling repositories use four, three gate targets it does not run, and, since
+  0.16.1, provenance kept as a record field with no labels in the prose.
 - Each is defensible here; the standard asks for one scheme across
   repositories, and a reader of two of them sees two.
 - Acceptance test: each row of section 14 either removed, with the repository

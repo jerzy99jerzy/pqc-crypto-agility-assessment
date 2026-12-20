@@ -41,7 +41,7 @@ changed.
 ### Known limits
 - Nothing on the Splunk side has been observed: field extraction, the health
   endpoint's answer without a token, the dashboard's rendering, search cost.
-  All `[inference]` until T29.
+  All of it rests on Splunk's documentation until T29.
 - On the committed aggregates the export carries two events, the selection and
   the run, because no sector cleared the minimum bucket.
 
@@ -222,7 +222,7 @@ score or report text changed.
   allowlist entry no tracked document needs. It and the disclosure lint fail on
   an empty file list instead of passing over nothing.
 - The README's Provenance convention states the status markers as a closed set,
-  `[unknown]` included, and a test holds the lint's vocabulary to it.
+  `unknown` included, and a test holds the lint's vocabulary to it.
 
 ### Verified
 - The seven new cases in `tests/test_sprint15.py` fail against v0.15.3 and pass
@@ -424,8 +424,8 @@ release; what changed is what is written down.
 - README repository map extended with the three new documents.
 
 ### Not included
-- The 2026-08-06 sector aggregate and the report generated from it are
-  deliberately not committed. The aggregate records `min_bucket_size: 1` while
+- The 2026-08-06 sector aggregate and the report generated from it stay out of
+  the commit on purpose. The aggregate records `min_bucket_size: 1` while
   the selection manifest records 5, and nothing reconciles the two invocations.
   Nothing was actually suppressed and the guard passes, so no disclosure
   occurred; the aggregate is withheld because publishing numbers under a
@@ -543,7 +543,7 @@ that had not been running.
 ### Added
 - `ruff` and `mypy` in the dev dependencies and in `make verify`, converging
   with `cve-digest`. 65 lint findings and 12 type findings resolved; the mypy
-  configuration is deliberately not strict, because the value here is catching a
+  configuration is not strict, because the value here is catching a
   `None` or a `bytes` flowing into a branch that assumes otherwise, which the
   tri-state convention makes the most likely defect shape in this codebase.
 - `ENGINEERING.md`: the portable engineering standard distilled from this
@@ -661,8 +661,8 @@ detection target.
   Version comparison uses a zero-padded numeric key rather than string
   comparison, because `"3.5"` sorts below `"3.10"` and that exact defect
   shipped once in the pipeline (F2, sprint 6).
-- **`make spl-check`**, wired into `verify`. Deliberately not a parser: there is
-  no offline SPL parser worth trusting, and half of one would pass broken
+- **`make spl-check`**, wired into `verify`. It parses nothing: there is no
+  offline SPL parser worth trusting, and half of one would pass broken
   searches while implying they were checked. It verifies discipline instead -
   every search declares its question, source assumption and validation status,
   the milestone is a macro rather than a retyped date, and no search filters on
@@ -693,7 +693,7 @@ Threat-model review (v2.0) and the one code fix it produced.
 ### Security
 - **A7, re-identification through quasi-identifiers.** The HTML horizon chart
   embedded per-certificate validity date pairs on the assumption that dates
-  carry no identity. Measured on the reference estate, every `(not_before,
+  carry no identity. On the reference estate every `(not_before,
   not_after)` pair is unique, and Certificate Transparency is searchable by
   those fields, so the "anonymous" segments were a de-anonymisation oracle for
   any host in CT. The chart now renders for first-party estates only, where the
@@ -858,8 +858,8 @@ the packaging defect that review turned up.
   adversarial world is what validated the design and the clean world only ever
   confirmed the obvious.
 - `tests/test_sprint10.py`: twelve cases running the offline path against those
-  estates. The load-bearing ones are that the hostile world neither crashes nor
-  puts a host identifier into the aggregate, and that the partial world is
+  estates. The ones that matter most are that the hostile world neither crashes
+  nor puts a host identifier into the aggregate, and that the partial world is
   indistinguishable from a complete one on the data alone.
 - Prose-only allowlist for the repository's own publishing infrastructure. A
   CI badge is a URL to the forge; `github.com` in a collected record is still a
@@ -898,9 +898,9 @@ offline, with no network peer at all.
 - Minimum bucket size is relaxed only for a first-party estate, and only
   because a source asserted it. Suppression protects a third party from being
   identified through a sector of one; a paying operator has nobody to be
-  protected from, and suppression there would delete the deliverable. There is
-  deliberately no argument that disables suppression for CT data, and a test
-  fails the build if one appears.
+  protected from, and suppression there would delete the deliverable. No
+  argument disables suppression for CT data, and a test fails the build if one
+  appears.
 - Aggregation refuses a raw store holding more than one modality
   (`MixedModalityError`) rather than summing them into a number with no
   referent. An unrecognised modality tag resolves to the conservative row, and
@@ -926,8 +926,8 @@ a published tag, this releases the documentation state as a patch.
   `MVP.md`.
 - `docs/MVP.md`: release criteria for the three candidate audiences.
 - `CONTRIBUTING.md`: new documentation must be staged before `make verify`,
-  since the derived filename allowlist reads `git ls-files` and an untracked
-  file is deliberately not yet a known filename.
+  since the derived filename allowlist reads `git ls-files` and does not know an
+  untracked file yet.
 
 ### Verified
 - The derived allowlist resolves through `git ls-files` under GitHub Actions,
@@ -965,8 +965,8 @@ of the hand-maintained filename allowlist that produced both.
   Names under `data/` are never eligible, since a filename there can be
   host-derived. Admitted in `scan_text` only, behind an explicit
   `repo_files=True` argument that the structural guard never passes.
-- `ALLOWED_TOKENS` reduced to the five tokens that are genuinely not filenames
-  or are emitted by the writers.
+- `ALLOWED_TOKENS` reduced to the five tokens that are not filenames or are
+  emitted by the writers.
 
 ### Added
 - `tests/test_sprint8.py`: nine cases failing against 0.7.0, covering both
@@ -999,9 +999,9 @@ express a *sourced negative*, a confirmed absence, as distinct from unknown.
   default-flip over an earlier non-default window. Primary sources in the config.
 - **LibreSSL as a sourced negative.** A 2025 survey found no PQC in any released
   LibreSSL version through 3.9. New config field `pqc_absent_through` records the
-  verified ceiling: a version at or below it resolves to a measured `not_capable`;
-  a newer release resolves `unknown` rather than being assumed incapable on a
-  version the source never examined.
+  verified ceiling: a version at or below it resolves to `not_capable` from the
+  source; a newer release resolves `unknown` rather than being assumed
+  incapable on a version the source never examined.
 - `tests/test_sprint7.py`: NSS threshold cases, LibreSSL sourced-negative in both
   directions, and resolver precedence (a positive threshold wins over
   `pqc_absent_through`).
@@ -1017,15 +1017,15 @@ express a *sourced negative*, a confirmed absence, as distinct from unknown.
 ## [0.6.0] - 2026-08-02
 
 Correctness sprint. Three defects found by review of the 0.5.0 tree, each of
-which produced a plausible wrong number rather than a crash - the failure mode
-that matters most for a measurement tool. All three now have regression tests
-that fail against the 0.5.0 code.
+which produced a plausible wrong number and no crash, the failure mode that
+matters most for a tool whose product is a count. All three now have regression
+tests that fail against the 0.5.0 code.
 
 ### Fixed
 - **Unidentified algorithms no longer report as post-quantum.** `certparse`
   returned `quantum_vulnerable=False` for any key or signature OID it could not
-  identify, which downstream is indistinguishable from a measured PQC
-  algorithm: the aggregator counted it as a PQC indicator and the
+  identify, which downstream cannot be told apart from a PQC algorithm read from
+  the certificate: the aggregator counted it as a PQC indicator and the
   vulnerable-key count shrank. The flags are now tri-state
   (`True` / `False` / `None`), so unknown stays unknown, prices as 0.5 in
   scoring with provenance `unknown`, and appears as its own bucket in the
@@ -1049,8 +1049,8 @@ that fail against the 0.5.0 code.
   of report rendering and store-level scoring.
 
 ### Changed
-- Coverage floor raised 65 -> 70 (measured: 73.85%, 108 tests). The floor is a
-  ratchet; the remaining margin is headroom against refactors, not slack.
+- Coverage floor raised 65 -> 70 (73.85% with 108 tests at the time). The floor
+  is a ratchet; the remaining margin is headroom against refactors, not slack.
 - Removed the unused `CLASSICAL_VULNERABLE` constant from `certparse`.
 
 ## [0.5.0] - 2026-07-30
@@ -1076,8 +1076,8 @@ disclosure gates enforced in CI.
 - Report rendering from committed aggregates (reporting/build_report.py).
 - Disclosure lint scanning committed artefacts for host identifiers
   (collectors/disclosure.py, tests/lint_disclosure.py).
-- Provenance discipline (measured / inference / assumption / speculation) across
-  outputs and docs.
+- Provenance values (`measured`, `inference`, `assumption`, `speculation`)
+  across outputs and docs.
 - Packaging (pyproject.toml), Make targets, and a `make verify` gate:
   coverage floor, Sigma validation, scoring-config validation, disclosure lint.
 

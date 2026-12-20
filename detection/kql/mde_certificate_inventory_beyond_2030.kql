@@ -1,18 +1,18 @@
 // Quantum-vulnerable certificates on managed endpoints, valid past 2030-12-31.
 //
 // Table: DeviceTvmCertificateInfo (Defender Vulnerability Management).
-// Schema status: [inference] column names verified against Microsoft
-// documentation, not against a live tenant. Run `DeviceTvmCertificateInfo
-// | getschema` before relying on the projection.
+// Schema status: column names taken from Microsoft documentation, not run
+// against a live tenant. Run `DeviceTvmCertificateInfo | getschema` before
+// relying on the projection.
 //
-// Why this table matters for PQC: it is one of very few enterprise data sources
-// that reports certificate key size and signature algorithm per endpoint
-// without deploying anything new. It covers the certificate store on the host,
-// which is where the internal PKI and machine identities live - the estate that
-// passive external scanning cannot see at all.
+// For PQC this table is one of very few enterprise data sources that report
+// certificate key size and signature algorithm per endpoint without deploying
+// anything new. It covers the certificate store on the host, where the
+// internal PKI and machine identities live, and passive external scanning sees
+// none of that estate.
 //
-// Output: one row per certificate class, with device counts. Deliberately
-// aggregated: a per-certificate list is 10^5 rows and gets ignored.
+// Output: one row per certificate class, with device counts. A per-certificate
+// list would run to 10^5 rows, and nobody reads a list that long.
 
 let milestone = datetime(2030-12-31);
 DeviceTvmCertificateInfo

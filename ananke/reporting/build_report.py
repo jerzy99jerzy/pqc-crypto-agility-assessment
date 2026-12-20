@@ -38,15 +38,47 @@ from ananke.reporting.limitations import LIMITATIONS  # noqa: E402
 log = logging.getLogger("build_report")
 AGG_DIR = REPO_ROOT / "data" / "aggregates"
 
-LEGEND = """| Label | Meaning |
-|---|---|
-| `[measured]` | Read from a certificate, a handshake or a log, without interpretation |
-| `[reported]` | Supplied by the party the report is for; fields parsed here, completeness is their claim |
-| `[inference]` | Derived from observable proxies |
-| `[assumption]` | Chosen by the analyst, defensible but not observed |
-| `[speculation]` | Explicitly uncertain, carried through rather than resolved |
+# How certain each figure is, said once at the top and then in the sentence
+# that carries the figure. Until 0.16.0 the report opened with a legend of
+# bracketed labels and put one in the heading of each data section; the client
+# had to decode them. The provenance field in the underlying records is
+# unchanged.
+READING = (
+    "Counts in this report are read from certificates, handshakes, logs or "
+    "exports. Where a figure is derived, assumed, or supplied by the party the "
+    "report is for, the sentence that carries it says so, and the underlying "
+    "record keeps the same distinction in its `provenance` field."
+)
 
-A composite value inherits the weakest label of its inputs."""
+# One phrase per provenance value, for the places where a value from a record
+# is printed next to a figure.
+_PROVENANCE_PHRASE = {
+    "measured": "read from the source",
+    "reported": "as reported by the party the report is for",
+    "inference": "inferred, not observed",
+    "assumption": "an assumption, not observed",
+    "speculation": "unresolved",
+    "unknown": "not verified",
+}
+
+
+def provenance_phrase(value: object) -> str:
+    """Plain words for one provenance value; an unrecognised value is quoted."""
+    return _PROVENANCE_PHRASE.get(str(value), f"provenance `{value}`")
+
+
+# Where a capability threshold comes from, by the provenance its entry in
+# config/pqc_capability.yaml carries.
+_THRESHOLD_PHRASE = {
+    "measured": "upstream release notes, linked in the config",
+    "not_applicable": "none: vendored per product, no comparable version",
+    "unknown": "not verified",
+}
+
+
+def threshold_phrase(value: object) -> str:
+    return _THRESHOLD_PHRASE.get(str(value)) or provenance_phrase(value)
+
 
 # Rendered from the shared list, so the report cannot keep a limitation the
 # README has retired. See ananke/reporting/limitations.py for the defect.
@@ -89,13 +121,14 @@ def section_selection(manifest: dict | None) -> str:
     lines = [
         "## 1. Selection and denominator",
         "",
-        f"Source ranking `{src['file_name']}`, SHA-256 `{src['file_sha256'][:16]}...`, "
+        f"Source ranking `{src['file_name']}`, SHA-256 `{src['file_sha256'][:16]}...`: "
         f"{src['rows_in_scope']} rows in scope after filters "
-        f"`{manifest['filters']}`. `[measured]`",
+        f"`{manifest['filters']}`.",
         "",
-        f"Classification ruleset `{cls['rules_file']}`, SHA-256 "
-        f"`{cls['rules_sha256'][:16]}...`. Unclassified: {cls['unclassified']} rows. "
-        "`[inference]`",
+        "Sectors come from keyword rules matched against each domain name, in "
+        f"ruleset `{cls['rules_file']}` (SHA-256 `{cls['rules_sha256'][:16]}...`). "
+        "The organisation behind a domain is not looked up, so a sector is a "
+        f"reading of the name. Unclassified: {cls['unclassified']} rows.",
         "",
         "| Sector | Selected |",
         "|---|---:|",
@@ -108,14 +141,15 @@ def section_selection(manifest: dict | None) -> str:
     if ambiguous:
         lines += [
             "",
-            f"**Classification ambiguity** `[measured]`: {ambiguous} domain(s) matched "
+            f"**Classification ambiguity.** {ambiguous} domain(s) matched "
             "rules from more than one sector and were resolved by config order. "
             "Colliding rule sets, with counts:",
             "",
         ]
         for rule_set, n in sorted(cls.get("rule_collisions", {}).items(), key=lambda kv: -kv[1]):
             lines.append(f"- `{rule_set}` : {n}")
-    lines += ["", f"**Known sampling bias** `[{manifest.get('bias_provenance', 'inference')}]`: "
+    lines += ["", f"**Known sampling bias** "
+              f"({provenance_phrase(manifest.get('bias_provenance', 'inference'))}): "
               f"{manifest['known_bias']}", ""]
     return "\n".join(lines)
 
@@ -151,14 +185,28 @@ def threshold_sentence(policy: dict) -> str:
             f"{origin}. Suppressed: {suppressed}.")
 
 
+_SECTORS_BASIS = {
+    "measured": "Every figure in this section is counted from the leaf "
+                "certificates collected for each host.",
+    "reported": "Every figure in this section is counted from the certificates "
+                "the operator supplied. That they are the whole estate is the "
+                "operator's statement, and the cross-check against public CT is "
+                "the test of it.",
+}
+
+
 def section_measured(sectors: dict | None) -> str:
     if not sectors:
-        return "## 2. Measured certificate dimensions\n\nNo passive aggregate present.\n"
+        return "## 2. Certificate dimensions\n\nNo passive aggregate present.\n"
     policy = sectors.get("disclosure_policy", {})
+    provenance = str(sectors.get("provenance", "measured"))
+    basis = _SECTORS_BASIS.get(
+        provenance, f"Provenance of the set: {provenance_phrase(provenance)}.")
     lines = [
-        "## 2. Measured certificate dimensions `[measured]`",
+        "## 2. Certificate dimensions",
         "",
-        f"Modality: {sectors.get('modality')}. Generated {sectors.get('generated_at')}.",
+        f"Modality: {sectors.get('modality')}. Generated {sectors.get('generated_at')}. "
+        + basis,
         "",
     ]
     if not sectors.get("sectors"):
@@ -205,7 +253,11 @@ def section_scores(scores: dict | None) -> str:
         return "## 3. HNDL exposure\n\nNo scoring output present.\n"
     params = scores.get("model_parameters", {})
     lines = [
-        "## 3. HNDL exposure `[inference]`",
+        "## 3. HNDL exposure",
+        "",
+        "The score combines certificate dimensions with one assumption set in "
+        "configuration, the sector confidentiality horizon, so every score here "
+        "is derived and moves when the horizon does.",
         "",
         f"Model version {scores.get('model_version')}. Horizon pressure cap "
         f"{params.get('horizon_pressure_cap_years')}y "
@@ -221,7 +273,7 @@ def section_scores(scores: dict | None) -> str:
             f"| {sector} | {agg['n']} | {agg['exposure_years_beyond_milestone']}y "
             f"| {agg['score_mean']} | {bands} |"
         )
-    lines += ["", f"_{scores.get('provenance_note', '')}_", ""]
+    lines += [""]
     issues = scores.get("config_issues") or []
     if issues:
         lines.append("Model configuration notes, reproduced rather than hidden:")
@@ -241,7 +293,9 @@ def section_active(active: dict | None) -> str:
         )
     env = active.get("environment", {})
     lines = [
-        "## 4. Active PQC demonstration `[measured]`",
+        "## 4. Active PQC demonstration",
+        "",
+        "One handshake per allowlisted host, each row read from its transcript.",
         "",
         f"Client: OpenSSL {env.get('openssl_version')}. "
         f"{active.get('scope_statement', '')}",
@@ -258,9 +312,8 @@ def section_active(active: dict | None) -> str:
         )
     lines += [
         "",
-        "HelloRetryRequest is inferred from the client sending ClientHello twice, "
-        "and is labelled `[inference]` in the underlying record rather than "
-        "presented as measured.",
+        "HelloRetryRequest is inferred from the client sending its ClientHello "
+        "twice, and the record carries that column with provenance `inference`.",
         "",
     ]
     return "\n".join(lines)
@@ -277,19 +330,23 @@ def section_capability(cap: dict | None) -> str:
         )
     totals = cap["totals"]
     lines = [
-        "## 5. Endpoint crypto capability `[measured]`, verdicts `[inference]`",
+        "## 5. Endpoint crypto capability",
         "",
         f"Export `{cap['source_file']}`: {totals['rows_in_export']} rows, "
         f"{totals['rows_matched_to_a_crypto_library']} matched a crypto library, "
-        f"{totals['distinct_devices_in_export']} distinct devices.",
+        f"{totals['distinct_devices_in_export']} distinct devices, counted from the "
+        "export. Each verdict compares a library version with a threshold from "
+        "`config/pqc_capability.yaml`, and the Threshold column says where that "
+        "threshold comes from.",
         "",
-        "| Library | Version | Verdict | Basis | Threshold provenance | Rows | Devices |",
+        "| Library | Version | Verdict | Reason | Threshold | Rows | Devices |",
         "|---|---|---|---|---|---:|---:|",
     ]
     for f in cap["findings"]:
         lines.append(
             f"| {f['library']} | {f['version']} | {f['verdict']} | {f['reason']} "
-            f"| {f['threshold_provenance']} | {f['rows']} | {f['devices']} |"
+            f"| {threshold_phrase(f['threshold_provenance'])} | {f['rows']} "
+            f"| {f['devices']} |"
         )
     lines += [
         "",
@@ -316,9 +373,7 @@ def build() -> str:
         f"Generated {dt.datetime.now(dt.UTC).date().isoformat()} from committed "
         "aggregates. Host-level data was not read for this report.",
         "",
-        "## 0. Provenance legend",
-        "",
-        LEGEND,
+        READING,
         "",
         section_selection(manifest),
         section_measured(sectors),

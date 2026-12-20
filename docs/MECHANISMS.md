@@ -2,7 +2,9 @@
 
 Project codename: ANANKE.
 
-Version 2.1, 2026-11-29. Sections follow the pipeline in order. Section 14,
+Version 2.2, 2026-12-20: section 15 describes the provenance field and the
+prose rule that replaced bracketed labels in 0.16.1. Version 2.1 (2026-11-29):
+sections follow the pipeline in order. Section 14,
 the Splunk export, runs after reporting, so provenance end to end moves to 15.
 Version 2.0 (2026-11-15) put the six sections appended in sprints 9 to 13
 (sources, sector labels, the decision layer, HTML rendering, the cross-check,
@@ -10,7 +12,7 @@ the key inventory) where they run, and moved module paths to the `ananke`
 namespace introduced in v0.10.0.
 
 How the pipeline works, mechanism by mechanism. `README.md` states the thesis
-and the scope; `METHODOLOGY.md` covers the epistemic labels and the reasoning
+and the scope; `METHODOLOGY.md` covers what may be claimed and the reasoning
 behind the design; this document describes what the code does.
 
 Every mechanism below is implemented and exercised by the test suite. Where a
@@ -66,14 +68,13 @@ challenge the sampling without being handed the sample.
 
 Classification is substring-based and therefore collides: a token like `gaz`
 matches both an energy company and a newspaper. First match wins, but every
-match is collected, so collisions are **counted and published** rather than
-resolved silently.
+match is collected, so collisions are **counted and published**.
 
 The manifest also carries the sampling bias in writing: resolver-traffic
 rankings overrepresent consumer web properties and underrepresent APIs and
 machine-to-machine endpoints, which is where long confidentiality horizons
 concentrate. The method therefore undercounts the highest-HNDL assets, and the
-note travels with the numbers.
+report prints the note next to the counts.
 
 The minimum bucket size recorded here is the one every later stage of the run
 uses. Aggregation and scoring read it from the manifest, and a different value
@@ -88,23 +89,23 @@ run selected at 5 and aggregated at 1 (`docs/FIELD-RUN.md`).
 A source answers two questions: where certificates come from, and what may be
 claimed about the set once they arrive.
 
-`CrtShSource` reads Certificate Transparency. Its records are `measured`: the
-log is an independent public record, and nobody in the commercial transaction
-chose what it contains. It is not first party, so sector buckets below the
-minimum size are suppressed.
+`CrtShSource` reads Certificate Transparency. Its records carry provenance
+`measured`: the log is an independent public record, and nobody in the
+commercial transaction chose what it contains. The estate belongs to third
+parties, so sector buckets below the minimum size are suppressed.
 
 `LocalPemSource` reads a directory of PEM or DER files supplied by an operator.
 No network peer exists on this path at all. Host identity comes from the
 certificate subject and then from SAN, never from the filename: a filename is a
 label somebody typed, while the subject is inside the signed object. A file with
-neither is keyed `unidentified-<stem>`, because inventing a host to make the
-output tidy is the failure this project exists to avoid.
+neither is keyed `unidentified-<stem>`, because a host invented to make the
+output tidy would be a guess presented as a reading.
 
-Its records are `reported`, and the distinction is narrow but load-bearing.
-Every certificate in the dump is parsed here, so the fields are measured in the
-ordinary sense. What is not measured is that the dump is the estate. That is a
-claim by the party commissioning the report, and the label sits at the level of
-the set rather than the field.
+Its records carry provenance `reported`, and the reason is narrow. Every
+certificate in the dump is parsed here, so each certificate's fields are read
+from the certificate itself. That the dump is the whole estate is a claim by
+the party commissioning the report, so the value applies to the set as a
+whole.
 
 First-party status is the only thing that relaxes minimum bucket size, and only
 a source may assert it. Suppression exists so that a third party cannot be
@@ -128,10 +129,9 @@ Certificate Transparency logs are a public, append-only record. Reading them
 generates zero traffic toward the domain owner's infrastructure.
 
 Two API surfaces are used: log-entry metadata, and the certificate itself. The
-metadata surface does **not** expose key or signature algorithm. Reporting
-issuer and expiry from metadata while implying the key algorithm was measured is
-a common shortcut in this space; here the leaf is fetched and parsed, so the
-algorithm is measured.
+metadata surface does **not** expose key or signature algorithm, so a report
+built on metadata alone has issuer and expiry and no algorithm. Here the leaf
+is fetched and parsed, and the algorithm comes from the certificate.
 
 Retention is scoped to current posture: the client excludes expired entries and
 keeps the two most recently logged leaves per host by default (`--leaves`). A
@@ -140,7 +140,7 @@ run meant to read issuance history has to widen both before it starts
 
 Upstream requests are rate-limited with a minimum interval plus jitter, and
 retried with exponential backoff on 429 and 5xx. crt.sh is a free community
-service, and the default rate is deliberately low.
+service, so the default rate is low.
 
 Parsing yields a flat record: subject, issuer, validity window, key algorithm and
 parameter, signature algorithm and OID, and whether validity extends past the
@@ -155,14 +155,15 @@ The vulnerability flags are **tri-state**:
 | `None` | the algorithm could not be identified |
 
 An unidentified algorithm must never resolve to `False`. Downstream, `False`
-reads as *measured post-quantum*: the aggregator counts it as a PQC indicator
-and the vulnerable-key count shrinks. A parser that guesses `False` converts its
-own ignorance into evidence of PQC adoption, in the direction that flatters the
-estate. Unknown stays unknown, prices as 0.5 in scoring with provenance
-`unknown`, and appears as a visible bucket in the aggregate.
+reads as a post-quantum algorithm found in the certificate: the aggregator
+counts it as a PQC indicator and the vulnerable-key count shrinks. A parser that
+guesses `False` converts its own ignorance into evidence of PQC adoption, in the
+direction that flatters the estate. Unknown stays unknown, prices as 0.5 in
+scoring with provenance `unknown`, and appears as a visible bucket in the
+aggregate.
 
 The parser never raises. One malformed certificate records a `parse_error` and
-the batch continues, so the awkward input costs one record rather than the run.
+the batch continues, so the awkward input costs one record and the run goes on.
 
 ## 4. Store: resumable, atomic, host-scoped
 
@@ -171,7 +172,7 @@ the batch continues, so the awkward input costs one record rather than the run.
 One JSON file per host, so a rerun resumes at host granularity. Writes go
 through a temporary file, `fsync`, then `os.replace`, which is atomic within a
 filesystem on POSIX: an interrupted run never leaves a torn record. A file that
-fails to parse is treated as absent and rewritten rather than crashing the run.
+fails to parse is treated as absent and rewritten, and the run continues.
 Store keys are capped in length with a digest suffix, so a SAN longer than the
 filesystem's name limit cannot stop the write.
 
@@ -186,8 +187,8 @@ sector-level aggregates are committed.
 Aggregation collapses the host-level store into sector counts: key-algorithm
 distribution, signature algorithms, quantum-vulnerable counts, validity buckets,
 and PQC indicators. A sector holding fewer than the minimum number of hosts is
-**suppressed entirely** rather than reported with n=1, because a bucket of one
-is a named organisation wearing a sector label.
+**suppressed entirely**, because a bucket of one is a named organisation
+wearing a sector label.
 
 The minimum is counted on `hosts_with_certificate`, because every labelled
 counter in a bucket (key algorithms, signature algorithms, quantum-vulnerable
@@ -240,8 +241,8 @@ milestone it was parsed under.
 
 The scope statement is worth as much as its enforcement, so enforcement is in
 code and fails closed. Every writer that produces counts calls the guard before
-it writes. The handshake record, which names allowlisted hosts by design, is the
-exception (section 8). The guard has two checks:
+it writes. The handshake record, which names the allowlisted hosts it probed,
+is the exception (section 8). The guard has two checks:
 
 - **Structural.** A recursive walk rejects keys known to carry host identity
   (`host`, `subject_cn`, `san_dns`, `sha256`, `serial_number`, device columns
@@ -303,9 +304,9 @@ the external lint cannot.
 
 `ananke/scoring/hndl_score.py`, `ananke/scoring/weights.yaml`
 
-The model has no access to data classification and does not pretend to. It
-reads host records from the raw store, combines measured certificate dimensions
-with one named assumption, projects the result onto the configured milestone,
+The model has no access to data classification. It reads host records from the
+raw store, combines the certificate dimensions read there with one named
+assumption, projects the result onto the configured milestone,
 and writes sector-level scores through the guard. Every weight, horizon,
 threshold and band lives in `weights.yaml`; a weight hardcoded in the module is a
 bug, and a test asserts as much.
@@ -314,11 +315,11 @@ Five components: key vulnerability, signature vulnerability, horizon pressure,
 whether the certificate outlives the milestone, and rotation agility inferred
 from validity length. Each is emitted with its own value, weight, provenance and
 contribution, so the composite can be argued with. A composite inherits the
-weakest label of its inputs.
+weakest provenance of its inputs.
 
-**Horizon pressure is the load-bearing assumption.** Sector confidentiality
-horizons are analyst estimates derived from statutory retention and secrecy
-expectations, not from any observed data inventory. Change them and the ranking
+**Horizon pressure rests on an assumption.** Sector confidentiality horizons are
+analyst estimates derived from statutory retention and secrecy expectations,
+and no observed data inventory enters them. Change them and the ranking
 changes.
 
 The saturation cap for that component defaults to `derived`: computed from the
@@ -341,13 +342,12 @@ HNDL exposure at all, so it is a **warning** that the output states.
 One TLS 1.3 handshake per target, offering the hybrid group `X25519MLKEM768`
 (codepoint `0x11EC`), reading back the group the server negotiated.
 
-It is not a scanner: no port enumeration, no discovery, no rate-multiplied
-sweep. Targets must appear in an allowlist under `self` (infrastructure the
-operator owns and is authorised to test) or `reference` (public implementations
-serving internet-scale traffic, used as positive controls). Anything else is
-refused before a socket is opened, and the scope gate runs **before** the
-capability check, so a refusal never depends on which OpenSSL happens to be
-installed.
+It does no port enumeration, no discovery and no rate-multiplied sweep. Targets
+must appear in an allowlist under `self` (infrastructure the operator owns and
+is authorised to test) or `reference` (public implementations serving
+internet-scale traffic, used as positive controls). Anything else is refused
+before a socket is opened, and the scope gate runs **before** the capability
+check, so a refusal never depends on which OpenSSL happens to be installed.
 
 The probe requires OpenSSL 3.5 or later and refuses to run on anything older.
 The likeliest failure of this class of test is misattributing a *client*
@@ -356,14 +356,14 @@ limitation to the server, and an old client would produce a confident, wrong
 
 Output parsing is split into a pure function so it can be tested against
 captured transcripts without a live OpenSSL 3.5 client. The test fixtures are
-hand-written approximations and are labelled as such; they are never evidence
-about any host.
+hand-written approximations and say so; they are never evidence about any
+host.
 
 HelloRetryRequest is *inferred* from the client writing ClientHello twice, and
-is labelled `inference` in the record rather than presented as measured.
+the record stores it with provenance `inference`.
 
-The output record names the allowlisted hosts it probed, by design. That is
-also why it cannot sit under `data/aggregates/` as things stand: the external
+The output record names the allowlisted hosts it probed. That is also why it
+cannot sit under `data/aggregates/` as things stand: the external
 lint walks every file there with the structural guard, which rejects the `host`
 key (probed 2026-11-15, T1).
 
@@ -373,7 +373,7 @@ key (probed 2026-11-15, T1).
 
 This answers the question that gates a migration plan: on how many hosts is the
 crypto stack capable of a hybrid key exchange at all. A host below the threshold
-is a package-upgrade ticket, not a crypto-policy ticket, and separating those
+needs a package upgrade, a host above it a policy change, and separating those
 two populations is most of the work.
 
 It exists because KQL cannot compare semantic versions safely: `3.10` is not
@@ -386,18 +386,18 @@ against a `3.5.0` threshold resolves as capable.
 
 Verdicts are `capable`, `not_capable`, or `unknown`. **Unknown stays unknown.** A
 library with no verified threshold, or a version string that cannot be parsed,
-is reported as unknown rather than folded into `not_capable`, because a wrong
+is reported as unknown and never folded into `not_capable`, because a wrong
 threshold reclassifies an entire population and nobody rechecks a number that
 already looks plausible. A *sourced negative* is recorded separately: where a
 library is confirmed to ship no PQC through a known version,
 `pqc_absent_through` marks that ceiling, so a version at or below it resolves to
-a measured `not_capable` while anything newer stays `unknown` (this is how
+`not_capable` from the source while anything newer stays `unknown` (this is how
 LibreSSL is encoded). Thresholds carry their own provenance, and a library
-versioned by commit rather than by release string is unknown by design.
+versioned by commit, with no release string to compare, is always unknown.
 
-Capability is a precondition, not behaviour: a host running a capable library
-may still negotiate a classical group because of policy, middleboxes, or a peer
-that offers nothing better. The detection layer measures what happens.
+Capability is a precondition: a host running a capable library may still
+negotiate a classical group because of policy, middleboxes, or a peer that
+offers nothing better. The detection layer sees what is negotiated.
 
 ## 10. At-rest key inventory
 
@@ -423,8 +423,8 @@ effective strength against Grover.
 
 The counter to read first is `no_expiry_set`. A key with no expiry is a key
 nobody has planned to rotate, and therefore one nobody has planned to migrate.
-That is an observation about agility rather than cryptography, and it needs no
-capability this project did not already have.
+The counter says something about agility, and it needs no capability this
+project did not already have.
 
 The output is written to `data/aggregates/key_inventory.json` through the guard.
 The report does not render it yet (T26).
@@ -463,8 +463,8 @@ numerator), certificate inventory extending beyond the milestone, stored keys,
 and crypto-library capability across endpoints. `tests/validate_sigma.py`
 checks the Sigma pack structurally and `tests/validate_spl.py` checks the SPL
 pack's discipline, both in `make verify`, so a malformed rule cannot be merged.
-Field names are `[inference]` until run against a live tenant;
-`detection/README.md` carries the per-artefact status.
+The field names come from vendor documentation and have not run against a live
+tenant; `detection/README.md` carries the per-artefact status.
 
 ## 13. Reporting
 
@@ -472,9 +472,9 @@ Field names are `[inference]` until run against a live tenant;
 `ananke/reporting/limitations.py`
 
 The markdown report is built from committed aggregates only. Missing inputs
-render as an explicit "not present" statement rather than a silently omitted
-section, so the gaps in a run are visible in its output. Model configuration
-warnings are reproduced in the report instead of being filtered out. Before
+render as an explicit "not present" statement, so the gaps in a run are
+visible in its output. Model configuration warnings are reproduced in the
+report. Before
 writing, the rendered markdown is scanned by the prose guard, and the build
 fails on any host-like token that is not a declared reference host.
 
@@ -522,7 +522,7 @@ the assessment, not the export. The selection event carries 16-digit prefixes
 of the two hashes, as the report prints them, because the full values are
 admitted by the guard at their manifest paths only.
 
-The transport refuses rather than degrades: verified https, a private CA by
+The transport refuses anything weaker: verified https, a private CA by
 bundle and never by switching verification off, plain http to loopback only,
 no credentials, query string or fragment in the URL, redirects refused, the
 response body unread, no retry. A partial delivery names how many batches
@@ -535,20 +535,23 @@ The dashboard in `detection/splunk/` and the two searches over the export in
 `detection/spl/` are tested for shape only: five searches on open, none
 refreshing, every vulnerable-key count shown with its unknown count, and only
 `ananke:*` sourcetypes of the contract's schema read. Whether Splunk extracts
-and renders them as intended is `[inference]` until T29.
+and renders them as intended is unobserved until T29.
 
 ## 15. Provenance, end to end
 
-Five labels, carried in the emitted records rather than only in prose:
-`[measured]` read from a certificate, handshake or log without interpretation ·
-`[reported]` supplied by the party the report is for, fields parsed here and
-completeness theirs · `[inference]` derived from observable proxies ·
-`[assumption]` chosen by the analyst, defensible but not observed ·
-`[speculation]` explicitly uncertain and carried through rather than resolved.
-Scoring also emits `unknown` for a component whose input could not be
-identified. In the documents, `tests/lint_prose.py` holds every bracketed label
-to the set the README states.
+Every emitted record carries a `provenance` field, and every export event
+carries it as well. The README lists its seven values, from `measured` (read
+from a certificate, handshake or log) to `not_applicable` (a capability
+threshold that cannot exist), and a test in `tests/test_sprint16.py` holds that
+list to the values the code and its configuration emit. A composite inherits
+the weakest provenance of its inputs.
 
-Q-Day is the worked example of the last category: no arrival estimate for a
-cryptographically relevant quantum computer is used anywhere in the arithmetic.
-The model is anchored to a regulatory milestone, which is a published date.
+The documents carry no bracketed labels. Until 0.16.0 they did, copied from the
+author's working notes, and since 0.16.1 a sentence says where its claim comes
+from, with the command or the source next to it; `tests/lint_prose.py` fails
+the build on a bracketed label anywhere in the tree.
+
+Q-Day is the worked example of speculation kept out of the arithmetic: no
+arrival estimate for a cryptographically relevant quantum computer is used
+anywhere in it. The model is anchored to a regulatory milestone, which is a
+published date.

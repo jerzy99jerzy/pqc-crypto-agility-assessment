@@ -4,19 +4,18 @@ Project codename: ANANKE. Repository: `pqc-crypto-agility-assessment`.
 
 ## Why this file exists
 
-This project makes two promises that are enforced in code rather than prose:
-that no packet is sent to a third party's infrastructure, and that no host
-identifier reaches committed output. The first rests on the passive design and
-the allowlist gate in `ananke/active/handshake_demo.py`, the second on
+This project makes two promises, and code enforces both: no packet goes to a
+third party's infrastructure, and no host identifier reaches committed output.
+The first rests on the passive design and the allowlist gate in
+`ananke/active/handshake_demo.py`, the second on
 `ananke/collectors/disclosure.py` and on `tests/lint_disclosure.py`, which runs
 it over committed files. Five defects have been found and fixed in the
 disclosure module, in sprints 6, 8 and 14, and one in the lint, which until
 0.15.4 never scanned five tracked documents. Each is recorded in `CHANGELOG.md`
-and `docs/METHODOLOGY.md`. A seventh, fingerprints caught by field name only, was
-closed in 0.15.6 (T25). All seven were found by the project's own reviews and
-probes.
-A reviewer who is not the author is the control this project lacks, and this
-file is where such a report goes.
+and `docs/METHODOLOGY.md`. A seventh, fingerprints caught by field name only,
+was closed in 0.15.6 (T25). All seven were found by the project's own reviews
+and probes. A reviewer who is not the author is the control this project lacks,
+and this file is where such a report goes.
 
 ## Reporting a vulnerability
 
@@ -31,8 +30,8 @@ single-maintainer project.
 
 ## What counts as a vulnerability here
 
-The interesting attack surface is not remote code execution. It is the two
-promises above, and anything that makes the measurement lie.
+The attack surface that matters here is the two promises above, and anything
+that makes the count wrong without an error.
 
 **In scope, high severity**
 
@@ -49,10 +48,10 @@ promises above, and anything that makes the measurement lie.
   file it writes.
 - Any way to make a sector bucket below the minimum size be emitted while the
   estate is not first party.
-- Silent metric distortion: an unrecognised algorithm resolving to `False`
-  rather than `None` inflates reported PQC adoption without any error. This has
-  happened once (sprint 6) and is treated as a security defect, not a bug,
-  because the product is the number.
+- Silent metric distortion: an unrecognised algorithm resolving to `False` in
+  place of `None` inflates reported PQC adoption without any error. This has
+  happened once (sprint 6). It counts as a security defect, because the number
+  is the product.
 
 **In scope, ordinary severity**
 
@@ -68,13 +67,12 @@ promises above, and anything that makes the measurement lie.
 
 - Findings that require an attacker to already control the machine running the
   tool.
-- The absence of authentication. There is none by design; this is a local CLI.
-- Rate-limit avoidance against `crt.sh`. The limiter exists to be a good
-  citizen, not to be a control.
+- The absence of authentication. This is a local CLI and has none.
+- Rate-limit avoidance against `crt.sh`. The limiter keeps the load on a free
+  community service low, and it is no security control.
 - A collector URL the operator set wrongly. The export sends where it is
   configured to, over verified TLS (`docs/THREAT-MODEL.md`, A9).
-- Detection-rule false positives or negatives. Those are correctness issues;
-  open a normal issue.
+- Detection-rule false positives or negatives. Open a normal issue for those.
 
 ## Handling of data
 

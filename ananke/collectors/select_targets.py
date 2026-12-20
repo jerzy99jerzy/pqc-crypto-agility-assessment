@@ -169,7 +169,7 @@ def select(ranking: Path, rules_path: Path, suffix: str | None, top: int | None,
             "and underrepresent APIs, B2B services and machine-to-machine endpoints. "
             "Long confidentiality horizons concentrate in the underrepresented "
             "population, so this sampling systematically undercounts the highest-HNDL "
-            "assets. Stated here so the limitation travels with the numbers."
+            "assets."
         ),
         "bias_provenance": "inference",
     }

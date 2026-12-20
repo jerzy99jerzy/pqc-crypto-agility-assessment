@@ -1,24 +1,14 @@
 # PQC Crypto-Agility Assessment: Report
 
-Generated 2026-11-28 from committed aggregates. Host-level data was not read for this report.
+Generated 2026-12-20 from committed aggregates. Host-level data was not read for this report.
 
-## 0. Provenance legend
-
-| Label | Meaning |
-|---|---|
-| `[measured]` | Read from a certificate, a handshake or a log, without interpretation |
-| `[reported]` | Supplied by the party the report is for; fields parsed here, completeness is their claim |
-| `[inference]` | Derived from observable proxies |
-| `[assumption]` | Chosen by the analyst, defensible but not observed |
-| `[speculation]` | Explicitly uncertain, carried through rather than resolved |
-
-A composite value inherits the weakest label of its inputs.
+Counts in this report are read from certificates, handshakes, logs or exports. Where a figure is derived, assumed, or supplied by the party the report is for, the sentence that carries it says so, and the underlying record keeps the same distinction in its `provenance` field.
 
 ## 1. Selection and denominator
 
-Source ranking `top-1m.csv`, SHA-256 `039d87d66a7ec215...`, 1000 rows in scope after filters `{'suffix': '.pl', 'top_rank': 138507}`. `[measured]`
+Source ranking `top-1m.csv`, SHA-256 `039d87d66a7ec215...`: 1000 rows in scope after filters `{'suffix': '.pl', 'top_rank': 138507}`.
 
-Classification ruleset `classification.yaml`, SHA-256 `a230c20c96b331cd...`. Unclassified: 861 rows. `[inference]`
+Sectors come from keyword rules matched against each domain name, in ruleset `classification.yaml` (SHA-256 `a230c20c96b331cd...`). The organisation behind a domain is not looked up, so a sector is a reading of the name. Unclassified: 861 rows.
 
 | Sector | Selected |
 |---|---:|
@@ -32,18 +22,18 @@ Classification ruleset `classification.yaml`, SHA-256 `a230c20c96b331cd...`. Unc
 | healthcare (below minimum bucket, suppressed downstream) | 2 |
 | legal (below minimum bucket, suppressed downstream) | 1 |
 
-**Classification ambiguity** `[measured]`: 4 domain(s) matched rules from more than one sector and were resolved by config order. Colliding rule sets, with counts:
+**Classification ambiguity.** 4 domain(s) matched rules from more than one sector and were resolved by config order. Colliding rule sets, with counts:
 
 - `energy.contains:oze | media.contains:radio` : 1
 - `finance.contains:fundusz | government.suffix:.gov.pl` : 1
 - `government.contains:samorzad | media.contains:portal` : 1
 - `government.suffix:.gov.pl | media.contains:portal` : 1
 
-**Known sampling bias** `[inference]`: Resolver-traffic rankings overrepresent consumer-facing web properties and underrepresent APIs, B2B services and machine-to-machine endpoints. Long confidentiality horizons concentrate in the underrepresented population, so this sampling systematically undercounts the highest-HNDL assets. Stated here so the limitation travels with the numbers.
+**Known sampling bias** (inferred, not observed): Resolver-traffic rankings overrepresent consumer-facing web properties and underrepresent APIs, B2B services and machine-to-machine endpoints. Long confidentiality horizons concentrate in the underrepresented population, so this sampling systematically undercounts the highest-HNDL assets. Stated here so the limitation travels with the numbers.
 
-## 2. Measured certificate dimensions `[measured]`
+## 2. Certificate dimensions
 
-Modality: A_passive_public_ct. Generated 2026-11-28T23:40:29.994634+00:00.
+Modality: A_passive_public_ct. Generated 2026-11-28T23:40:29.994634+00:00. Every figure in this section is counted from the leaf certificates collected for each host.
 
 No sector cleared the minimum bucket, so nothing is published at sector level.
 

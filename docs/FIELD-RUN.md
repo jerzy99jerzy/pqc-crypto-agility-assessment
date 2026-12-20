@@ -4,10 +4,10 @@ Protocol for running the passive pipeline against a real target set, and the
 record of what happened when it was run.
 
 A run against public infrastructure behaves differently from a run against
-`pqc-fixture`. Fixtures are complete, fast and well-formed by construction.
-Certificate Transparency is none of those. This document exists so that the
-difference is written down at the time rather than reconstructed later from
-memory, and so that the next run does not rediscover the same failures.
+`pqc-fixture`. Fixtures are complete, fast and well-formed by construction,
+and Certificate Transparency, queried through crt.sh, is often none of those.
+This document records the difference at the time of the run, so the next run
+starts from the failures already found.
 
 ---
 
@@ -18,9 +18,9 @@ the store and forces a repeat of the pull.
 
 **Retention scope.** `CrtShClient.search` passes `exclude=expired` by default
 and `--leaves` defaults to 2, so a store holds at most the two most recently
-logged unexpired certificates per host. That is the correct scope for measuring
-current posture. It is the wrong scope for anything that reads issuance history,
-including the cadence proposal in `ROTATION-CADENCE.md`. A run intended to feed
+logged unexpired certificates per host. That scope fits a reading of current
+posture. Anything that reads issuance history, including the cadence proposal
+in `ROTATION-CADENCE.md`, needs more. A run intended to feed
 both must widen `--leaves` and stop excluding expired entries, and must say so
 here before it starts.
 
@@ -32,13 +32,13 @@ and the reason is written into the output. The threshold is counted on hosts
 with a parsed certificate.
 
 **Modality.** One store holds one modality. `MixedModalityError` enforces this,
-but the cheaper control is not to point a first-party collection at a store that
-already holds public CT records.
+and the cheaper control is to keep a first-party collection away from a store
+that already holds public CT records.
 
 ## 2. Command sequence
 
-Under `tee`, always. A run whose failures were not captured cannot be described
-later; it is the most avoidable loss in the exercise.
+Every command runs under `tee`. Section 3 shows what a run without a log loses:
+the errors happened, and nobody can say which errors they were.
 
 Set the pinned ranking file, the rank cut-off and the threshold first. The
 values below are examples; the block is safe to paste into zsh as written.
@@ -73,28 +73,27 @@ records. The operator attributes this to errors returned by crt.sh during the
 run.
 
 **Failure modes: not captured.** The run was not put under `tee` and no journal
-excerpt was preserved, so the errors are known to have happened and are not
-known to have been rate limiting, query timeouts, 5xx responses, or a mixture.
-This is recorded as a gap rather than guessed at. It is also the reason section
-2 makes `tee` mandatory rather than advisory.
+excerpt was kept, so the errors are known to have happened, and whether they
+were rate limiting, query timeouts, 5xx responses or a mixture is unknown. The
+gap stays recorded as a gap, and it is why section 2 makes `tee` mandatory.
 
-**Nine of twelve education hosts produced no certificate.** Ambiguous between an
-incomplete collection and genuine CT silence for those names. The aggregate
-reports `hosts_observed` and `hosts_with_certificate` separately, so the
-ambiguity is visible, but nothing currently distinguishes the two causes. Worth
-separating, because "no certificate in CT" is itself a finding and "we did not
-finish asking" is not.
+**Nine of twelve education hosts produced no certificate.** Either the
+collection was incomplete or CT holds no certificate for those names. The
+aggregate reports `hosts_observed` and `hosts_with_certificate` separately, so
+the ambiguity is visible, and nothing yet tells the two causes apart (T20). "No
+certificate in CT" would be a finding about the host; "we did not finish
+asking" is a finding about the run.
 
 **Classification collisions on a real list.** Four domains matched rules from
 more than one sector, resolved by config order, first match wins:
 `energy.contains:oze | media.contains:radio`,
 `finance.contains:fundusz | government.suffix:.gov.pl`,
 `government.contains:samorzad | media.contains:portal`,
-`government.suffix:.gov.pl | media.contains:portal`. Each is one domain. On a
-sector the size of finance at 8, one domain is 12.5% of the denominator, so rule
-order in `config/classification.yaml` is a free parameter that moves published
-numbers. There is no sensitivity analysis for it. The collisions being counted
-rather than resolved silently is what makes this visible at all.
+`government.suffix:.gov.pl | media.contains:portal`. Each is one domain. In a
+sector the size of finance, 8 domains, one domain is 12.5% of the denominator,
+so rule order in `config/classification.yaml` is a free parameter that moves
+published numbers, and no sensitivity analysis covers it yet (T21). The
+collisions are visible only because selection counts them.
 
 **Suppression threshold disagreement.** The manifest records `min_bucket_size: 5`
 and the aggregate records 1. Education at 12 hosts observed clears either,
@@ -104,9 +103,9 @@ noticing, and that the check counted hosts no label describes.
 
 **Re-derived in 0.15.5.** Under the reconciled rule, education is below the
 minimum: 3 hosts with a certificate against 5. The committed aggregate was
-re-derived from the committed 2026-08-06 aggregate, not from the raw store:
-suppression only removes sectors, and whether a sector is removed depends on
-`hosts_with_certificate`, which the old file carries. It now publishes no
+re-derived from the committed 2026-08-06 aggregate, because suppression only
+removes sectors and the decision depends on `hosts_with_certificate`, which the
+old file carries. It now publishes no
 sector, records the threshold it applied and where it came from, and lists
 education as suppressed. Only `generated_at` would differ from an aggregation
 re-run over the same store.
@@ -121,8 +120,8 @@ appeared on first contact with real data.
 
 ## 4. History check: 2026-11-15
 
-`[measured]` All 29 commits on `main` up to v0.15.1 were read for committed
-sector data, because a code fix does not clean what history already holds.
+All 29 commits on `main` up to v0.15.1 were read for committed sector data,
+because a code fix does not clean what history already holds.
 `data/aggregates/` has only ever tracked `sectors.json` and
 `selection_manifest.json`. `docs/report.md` carried sector rows in two versions:
 
@@ -137,6 +136,7 @@ described, and 0.15.5 counts the threshold on that number.
 
 ## 5. Open items this run produced
 
-Tracked in `TODO.md`: distinguish no certificate from not collected (T20), rule-order sensitivity (T21), complete the
-collection across the remaining eight sectors under `tee` (T23), and
-characterise crt.sh failure modes from a captured log (T24).
+Tracked in `TODO.md`: distinguish no certificate from not collected (T20),
+rule-order sensitivity (T21), complete the collection across the remaining
+eight sectors under `tee` (T23), and characterise crt.sh failure modes from a
+captured log (T24).
