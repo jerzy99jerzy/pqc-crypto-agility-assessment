@@ -104,6 +104,12 @@ def reference_hosts() -> set[str]:
     return out
 
 
+def _count_or_absent(agg: dict, key: str) -> str:
+    """A count from the aggregate, or "not recorded" when an older one lacks it."""
+    value = agg.get(key)
+    return str(value) if isinstance(value, int) else "not recorded"
+
+
 def _pct(part: int, whole: int) -> str:
     return f"{(100.0 * part / whole):.0f}%" if whole else "n/a"
 
@@ -221,8 +227,9 @@ def section_measured(sectors: dict | None) -> str:
         ]
         return "\n".join(lines)
     lines += [
-        "| Sector | Hosts | With cert | Quantum-vulnerable key | Valid beyond 2030 | PQC indicators |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Sector | Hosts | With cert | Without cert | Not collected "
+        "| Quantum-vulnerable key | Valid beyond 2030 | PQC indicators |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for sector, agg in sorted(sectors["sectors"].items()):
         n = agg["hosts_with_certificate"]
@@ -231,9 +238,20 @@ def section_measured(sectors: dict | None) -> str:
                                  agg.get("valid_beyond_2030_milestone", {}))
         beyond = beyond_counts.get("True", 0)
         lines.append(
-            f"| {sector} | {agg['hosts_observed']} | {n} | {vuln} ({_pct(vuln, n)}) "
+            f"| {sector} | {agg['hosts_observed']} | {n} "
+            f"| {_count_or_absent(agg, 'hosts_without_certificate')} "
+            f"| {_count_or_absent(agg, 'hosts_not_collected')} "
+            f"| {vuln} ({_pct(vuln, n)}) "
             f"| {beyond} ({_pct(beyond, n)}) | {agg['pqc_indicators_observed']} |"
         )
+    lines += [
+        "",
+        "Without cert: the source answered and holds no current certificate for "
+        "the host. Not collected: the source did not answer, or none of the "
+        "certificates it named could be read, which says nothing about the host. "
+        "An aggregate written before 0.17.0 kept the two in one number, and the "
+        "columns read \"not recorded\".",
+    ]
     lines += [
         "",
         threshold_sentence(policy),

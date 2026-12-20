@@ -39,14 +39,26 @@ from typing import Any, Protocol, runtime_checkable
 
 try:
     from ananke.collectors.certparse import parse_certificate
-    from ananke.collectors.crtsh import CrtShClient, select_current_leaves
+    from ananke.collectors.crtsh import (
+        CrtShClient,
+        current_entries,
+        issuance_history,
+        select_current_leaves,
+    )
+    from ananke.collectors.store import COLLECTED, NOT_COLLECTED
     from ananke.config import load_milestone
 except ImportError:  # pragma: no cover
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from ananke.collectors.certparse import parse_certificate
-    from ananke.collectors.crtsh import CrtShClient, select_current_leaves
+    from ananke.collectors.crtsh import (
+        CrtShClient,
+        current_entries,
+        issuance_history,
+        select_current_leaves,
+    )
+    from ananke.collectors.store import COLLECTED, NOT_COLLECTED
     from ananke.config import load_milestone
 
 log = logging.getLogger("sources")
@@ -109,6 +121,13 @@ class CrtShSource:
     """Third-party estate through Certificate Transparency. Modality A.
 
     Sends no packet to any target host. The only network peer is crt.sh.
+
+    With `history` on (the default from 0.17.0), one query per host returns
+    expired entries as well. The current certificates are picked from it
+    locally and fetched as before, and every issuance is kept in the record as
+    metadata, for the cadence metric in `docs/ROTATION-CADENCE.md`. With
+    `history` off, the query excludes expired entries on the server, as before
+    0.17.0, and the record carries no history.
     """
 
     name = "crt.sh"
@@ -123,6 +142,8 @@ class CrtShSource:
         leaves: int = 2,
         skip: Callable[[str], bool] | None = None,
         milestone=None,
+        history: bool = True,
+        history_limit: int = 500,
     ) -> None:
         self.targets = targets
         self.client = client
@@ -130,6 +151,8 @@ class CrtShSource:
         # Callable taking a host and returning True when a fresh record exists.
         self.skip = skip
         self.milestone = milestone or load_milestone()
+        self.history = history
+        self.history_limit = history_limit
 
     def iter_records(self) -> Iterator[dict]:
         total = sum(len(v) for v in self.targets.values())
@@ -151,18 +174,31 @@ class CrtShSource:
             "source": self.name,
             "provenance": self.provenance,
             "modality": self.modality,
+            "collection_status": NOT_COLLECTED,
             "certificates": [],
             "errors": [],
         }
         try:
-            entries = self.client.search(host)
+            entries = self.client.search(host, exclude_expired=not self.history)
         except Exception as exc:
             record["errors"].append(f"search: {exc}")
+            return record
+
+        if self.history:
+            rows, truncated = issuance_history(entries, limit=self.history_limit)
+            record["issuance_history"] = rows
+            record["issuance_history_truncated"] = truncated
+            entries = current_entries(entries)
+
+        if not entries:
+            # crt.sh answered and holds no current certificate for the name.
+            record["collection_status"] = COLLECTED
             return record
 
         for entry in select_current_leaves(entries, limit=self.leaves):
             cid = entry.get("id")
             if cid is None:
+                record["errors"].append("entry without a crt.sh id")
                 continue
             try:
                 pem = self.client.fetch_certificate(int(cid))
@@ -173,6 +209,10 @@ class CrtShSource:
             d["crtsh_id"] = cid
             d["ct_entry_timestamp"] = entry.get("entry_timestamp")
             record["certificates"].append(d)
+        # The log names current certificates for the host. If none of them
+        # could be fetched and read, the run learned nothing about the host.
+        if any(not c.get("parse_error") for c in record["certificates"]):
+            record["collection_status"] = COLLECTED
         return record
 
 
@@ -234,7 +274,14 @@ class LocalPemSource:
             d["source_file"] = path.name
             record["certificates"].append(d)
         for host in sorted(by_host):
-            yield by_host[host]
+            record = by_host[host]
+            # A file that held no readable certificate tells nothing about
+            # whether its host has one: not collected, with the reason.
+            readable = any(not c.get("parse_error") for c in record["certificates"])
+            record["collection_status"] = COLLECTED if readable else NOT_COLLECTED
+            if not readable:
+                record["errors"].append("no readable certificate in the supplied files")
+            yield record
 
     @staticmethod
     def _host_for(cert: dict, path: Path) -> str:

@@ -200,16 +200,20 @@ def test_client_gives_up_after_max_retries(monkeypatch):
         client.search("example.com")
 
 
-def test_empty_and_non_json_responses_are_not_fatal(monkeypatch):
-    bodies = [b"   ", b"<html>502</html>"]
+def test_empty_and_non_json_responses_raise_rather_than_read_as_no_certificate(monkeypatch):
+    # Until 0.17.0 both bodies came back as [], and the host was counted as one
+    # without a certificate (T20). The source catches the error and marks the
+    # host not collected, so the run still goes on.
+    bodies = [b"   ", b"<html>502</html>", b'{"error": "busy"}']
 
     def fake_urlopen(req, timeout=None):
         return FakeResponse(bodies.pop(0))
 
     monkeypatch.setattr(crtsh_mod.urllib.request, "urlopen", fake_urlopen)
     client = CrtShClient(rate=RateLimiter(min_interval=0.0, jitter=0.0))
-    assert client.search("example.com") == []
-    assert client.search("example.com") == []
+    for _ in range(3):
+        with pytest.raises(crtsh_mod.CrtShResponseError):
+            client.search("example.com")
 
 
 def test_rate_limiter_enforces_minimum_interval(monkeypatch):

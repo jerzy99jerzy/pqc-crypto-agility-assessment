@@ -59,6 +59,18 @@ def _decision_split(agg: dict) -> tuple[int, int]:
     return agg.get("self_resolving_via_rotation", 0), agg.get("intervention_required", 0)
 
 
+def _hosts_sentence(agg: dict) -> str:
+    """Where every observed host went, or nothing for an aggregate from before 0.17.0."""
+    without = agg.get("hosts_without_certificate")
+    missing = agg.get("hosts_not_collected")
+    if not isinstance(without, int) or not isinstance(missing, int):
+        return ""
+    return (f"<p>{esc(agg.get('hosts_observed', 0))} hosts observed: "
+            f"{esc(agg.get('hosts_with_certificate', 0))} with a readable certificate, "
+            f"{esc(without)} without a current certificate, {esc(missing)} not "
+            "collected. The split below counts the first group only.</p>")
+
+
 def render_html(sectors_payload: dict, scores_payload: dict | None,
                 validity_pairs: list[dict] | None = None) -> str:
     """Render the full report page from aggregate payloads.
@@ -90,6 +102,7 @@ def render_html(sectors_payload: dict, scores_payload: dict | None,
             for y, c in sorted(agg.get("intervention_expiry_years", {}).items()))
         sections.append(f"""
 <h2><span class="num">sector · {esc(sector)}</span>The split a plan is built from</h2>
+{_hosts_sentence(agg)}
 <div class="split">
   <div class="cell g">
     <div><span class="big">{resolve}</span><span class="pct">{esc(f"{100*resolve/n:.0f}%" if n else "n/a")}</span></div>

@@ -16,13 +16,16 @@ starts from the failures already found.
 Each of these is expensive to change afterwards, because changing it invalidates
 the store and forces a repeat of the pull.
 
-**Retention scope.** `CrtShClient.search` passes `exclude=expired` by default
-and `--leaves` defaults to 2, so a store holds at most the two most recently
-logged unexpired certificates per host. That scope fits a reading of current
-posture. Anything that reads issuance history, including the cadence proposal
-in `ROTATION-CADENCE.md`, needs more. A run intended to feed
-both must widen `--leaves` and stop excluding expired entries, and must say so
-here before it starts.
+**Retention scope.** Up to 0.16.1, `CrtShClient.search` was called with
+`exclude=expired` and `--leaves` defaulted to 2, so a store held at most the two
+most recently logged unexpired certificates per host, which fits a reading of
+current posture and nothing else. From 0.17.0 the collector queries with
+expired entries included, keeps every issuance as metadata (dates, serial,
+issuing CA id), at most the 500 most recent per host, and still fetches and
+parses only the current certificates, two per host. The cadence metric in
+`ROTATION-CADENCE.md` reads dates only, so it needs no wider `--leaves`. A run
+that uses `--no-history` keeps the old scope and has to say so here before it
+starts.
 
 **Suppression threshold.** Set it once, at selection. `pqc-select
 --min-bucket` writes it into the manifest, and aggregation and scoring read it
@@ -79,10 +82,13 @@ gap stays recorded as a gap, and it is why section 2 makes `tee` mandatory.
 
 **Nine of twelve education hosts produced no certificate.** Either the
 collection was incomplete or CT holds no certificate for those names. The
-aggregate reports `hosts_observed` and `hosts_with_certificate` separately, so
-the ambiguity is visible, and nothing yet tells the two causes apart (T20). "No
-certificate in CT" would be a finding about the host; "we did not finish
-asking" is a finding about the run.
+aggregate of this run reports `hosts_observed` and `hosts_with_certificate`
+separately, so the ambiguity is visible, and nothing in it tells the two causes
+apart. "No certificate in CT" would be a finding about the host; "we did not
+finish asking" is a finding about the run. From 0.17.0 the aggregate counts
+them apart, as `hosts_without_certificate` and `hosts_not_collected` (T20), and
+a rerun asks again for every host not collected. This run's aggregate predates
+that and keeps the one number.
 
 **Classification collisions on a real list.** Four domains matched rules from
 more than one sector, resolved by config order, first match wins:

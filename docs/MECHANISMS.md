@@ -2,8 +2,11 @@
 
 Project codename: ANANKE.
 
-Version 2.2, 2026-12-20: section 15 describes the provenance field and the
-prose rule that replaced bracketed labels in 0.16.1. Version 2.1 (2026-11-29):
+Version 2.3, 2026-12-20: section 3 describes the collection status and the
+issuance history, section 4 the rerun of hosts not collected, and section 5 the
+three host counts, from 0.17.0. Version 2.2
+(2026-12-20): section 15 describes the provenance field and the prose rule that
+replaced bracketed labels in 0.16.1. Version 2.1 (2026-11-29):
 sections follow the pipeline in order. Section 14,
 the Splunk export, runs after reporting, so provenance end to end moves to 15.
 Version 2.0 (2026-11-15) put the six sections appended in sprints 9 to 13
@@ -133,10 +136,23 @@ metadata surface does **not** expose key or signature algorithm, so a report
 built on metadata alone has issuer and expiry and no algorithm. Here the leaf
 is fetched and parsed, and the algorithm comes from the certificate.
 
-Retention is scoped to current posture: the client excludes expired entries and
-keeps the two most recently logged leaves per host by default (`--leaves`). A
-run meant to read issuance history has to widen both before it starts
-(`docs/ROTATION-CADENCE.md`, `docs/FIELD-RUN.md`).
+One query per host returns the log entries for the name, expired ones
+included. The collector keeps the entries still valid, fetches the two most
+recently logged of them (`--leaves`) and parses those. Every entry, expired or
+not, goes into the host's issuance history as dates, serial and issuing CA id,
+once per serial, so a precertificate and its certificate count as one issuance,
+at most the 500 most recent per host. The history is for the cadence metric
+(`docs/ROTATION-CADENCE.md`) and stays in the raw store. `--no-history` returns
+to the scope before 0.17.0: crt.sh excludes expired entries and no history is
+kept.
+
+An answer from crt.sh that is empty, is not JSON or is not a list raises
+`CrtShResponseError`. Until 0.17.0 the client returned an empty list for it, and
+the host was counted as one without a certificate. Each host record now says
+whether the host was collected: not collected when the query failed or when
+current certificates were named and none could be fetched and read. A host
+record that says not collected is never fresh, so a rerun inside the TTL asks
+for it again.
 
 Upstream requests are rate-limited with a minimum interval plus jitter, and
 retried with exponential backoff on 429 and 5xx. crt.sh is a free community
@@ -177,8 +193,11 @@ Store keys are capped in length with a digest suffix, so a SAN longer than the
 filesystem's name limit cannot stop the write.
 
 Freshness is TTL-based, so reruns do not re-hit the upstream API for data
-already held. The store lives under `data/raw/`, which is git-ignored. Only
-sector-level aggregates are committed.
+already held. A record that says the host was not collected is never fresh, so
+the next run asks for that host again; until 0.17.0 freshness read the file's
+age alone, and a failed host stayed failed for the whole TTL. The store lives
+under `data/raw/`, which is git-ignored. Only sector-level aggregates are
+committed.
 
 ## 5. Aggregation: sector counts, labels, the decision layer
 
@@ -194,7 +213,9 @@ The minimum is counted on `hosts_with_certificate`, because every labelled
 counter in a bucket (key algorithms, signature algorithms, quantum-vulnerable
 keys, validity, issuers, the decision layer) describes the hosts that had a
 parsed certificate. `hosts_observed` also counts hosts that contribute to no
-label. Until 0.15.5 the check counted those: on the 2026-08-06 run, education
+label, and from 0.17.0 the bucket says which: `hosts_without_certificate` for
+hosts the source holds no current certificate for, `hosts_not_collected` for
+hosts the run failed to read. The three counts add up to `hosts_observed`. Until 0.15.5 the check counted those: on the 2026-08-06 run, education
 cleared a threshold of 5 at 12 hosts observed while every label in the bucket
 described 3, and the committed aggregate published them. Re-derived under the
 current rule, education is suppressed.

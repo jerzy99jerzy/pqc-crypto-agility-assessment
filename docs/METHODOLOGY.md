@@ -2,7 +2,8 @@
 
 Project codename: ANANKE. See `README.md` for the naming convention.
 
-Version 15.1, 2026-12-20: each claim says in its sentence what it rests on,
+Version 15.2, 2026-12-20: section 9.9 records the defect sprint 17 closed.
+Version 15.1 (2026-12-20): each claim says in its sentence what it rests on,
 with no bracketed labels. Version 15.0 (2026-11-15) moved the per-sprint ledger
 to `CHANGELOG.md` alone, updated the HAWK citation in 1.1, moved the rejected
 options to `docs/DECISIONS.md`, completed the defect log in section 9, and
@@ -450,6 +451,26 @@ closed IPv6 literals, which passed both guards (T14).
   closed in 0.15.6).
 - `README.md` and `docs/ARCHITECTURE.md` drew the scorer reading the sector
   aggregate. It reads the raw store.
+
+### 9.9 Sprint 17: a failed query read as a finding
+
+Until 0.17.0 a host whose crt.sh query failed was written to the store with
+errors and no certificate, and the aggregate counted it like a host for which
+CT holds no certificate: `hosts_observed` and `hosts_with_certificate`, nothing
+in between. Three paths led there. A query that raised after its retries left
+an empty record. An answer that was empty or not JSON came back from `search`
+as an empty list, so the record did not even carry an error. And the store's
+freshness read the file's age alone, so a rerun inside the seven-day TTL
+skipped every failed host and the gap could not close. On the 2026-08-06 run
+nine of twelve education hosts sat in it, and the documents said so without
+anything able to tell the two causes apart (T20). It survived because every
+test of the collector used a client that either answered or raised, and no test
+followed a failed host through the store into the aggregate.
+
+The class is a failure of the instrument counted as a fact about the subject.
+The fix gives every host record a collection status, splits the aggregate's
+count into three that add up to `hosts_observed`, raises on an answer that is
+not a list, and makes a not-collected record never fresh.
 
 ## 10. Open items
 

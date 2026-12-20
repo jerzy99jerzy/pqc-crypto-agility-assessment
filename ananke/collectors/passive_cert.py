@@ -6,10 +6,11 @@ host by this module. Everything comes from Certificate Transparency.
 
 Pipeline:
     targets.yaml (sector -> domains)
-      -> crt.sh metadata
-      -> leaf certificate fetch
+      -> crt.sh metadata                 (expired entries included, for history)
+      -> leaf certificate fetch          (current entries only)
       -> certparse dimensions            (read from the certificate)
-      -> data/raw/certs/<host>.json      (git-ignored, host-level)
+      -> data/raw/certs/<host>.json      (git-ignored, host-level, with the
+                                          collection status and issuance history)
       -> data/aggregates/sectors.json    (committed, sector-level only)
 
 Disclosure rule enforced in code: a sector bucket is emitted only if at least
@@ -47,7 +48,12 @@ try:  # allow both `python -m collectors.passive_cert` and direct execution
         selection_threshold,
     )
     from ananke.collectors.sources import CertificateSource, CrtShSource, LocalPemSource
-    from ananke.collectors.store import HostStore, write_json_atomic
+    from ananke.collectors.store import (
+        NOT_COLLECTED,
+        HostStore,
+        collection_status,
+        write_json_atomic,
+    )
     from ananke.config import load_milestone
 except ImportError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -63,7 +69,12 @@ except ImportError:  # pragma: no cover
         selection_threshold,
     )
     from ananke.collectors.sources import CertificateSource, CrtShSource, LocalPemSource
-    from ananke.collectors.store import HostStore, write_json_atomic
+    from ananke.collectors.store import (
+        NOT_COLLECTED,
+        HostStore,
+        collection_status,
+        write_json_atomic,
+    )
     from ananke.config import load_milestone
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -89,9 +100,15 @@ def collect(source: CertificateSource, ttl: int, force: bool) -> int:
     if hasattr(source, "skip") and source.skip is None and not force:
         source.skip = store.is_fresh
     written = 0
+    not_collected = 0
     for record in source.iter_records():
         store.write(record["host"], record)
         written += 1
+        if collection_status(record) == NOT_COLLECTED:
+            not_collected += 1
+    # The one line a run log needs to tell a finding from a failed run.
+    log.info("hosts written: %d, of which not collected: %d (a rerun asks for "
+             "those again; --force re-collects the rest)", written, not_collected)
     return written
 
 
@@ -187,6 +204,14 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
     hosts than the threshold have a parsed certificate is dropped entirely
     rather than reported with n=1. `min_bucket` None means the threshold the
     selection manifest recorded, or the default when there is no manifest.
+
+    Every observed host lands in exactly one of three counts:
+    `hosts_with_certificate`, `hosts_without_certificate` (the source answered
+    and holds no current certificate for the host) and `hosts_not_collected`
+    (the source did not answer, or nothing it named could be read). Only the
+    first carries labels and counts toward the minimum. Until 0.17.0 the last
+    two were one number, and a failed query read as a host without a
+    certificate (T20).
     """
     milestone = milestone or load_milestone()
     store = HostStore(RAW_DIR)
@@ -198,6 +223,8 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
         lambda: {
             "hosts_observed": 0,
             "hosts_with_certificate": 0,
+            "hosts_without_certificate": 0,
+            "hosts_not_collected": 0,
             "key_algorithms": Counter(),
             "signature_algorithms": Counter(),
             "quantum_vulnerable_key": Counter(),
@@ -224,8 +251,12 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
         sector = rec.get("sector") or "unclassified"
         agg = per_sector[sector]
         agg["hosts_observed"] += 1
+        if collection_status(rec) == NOT_COLLECTED:
+            agg["hosts_not_collected"] += 1
+            continue
         certs = [c for c in rec.get("certificates", []) if not c.get("parse_error")]
         if not certs:
+            agg["hosts_without_certificate"] += 1
             continue
         agg["hosts_with_certificate"] += 1
         cert = certs[0]  # most recently logged leaf represents current posture
@@ -349,7 +380,16 @@ def _build_source(args) -> CertificateSource | None:
         load_targets(args.targets),
         CrtShClient(rate=RateLimiter(min_interval=args.rate)),
         leaves=args.leaves,
+        history=not args.no_history,
+        history_limit=args.history_limit,
     )
+
+
+def _positive_int(value: str) -> int:
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -363,6 +403,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ttl", type=int, default=7 * 24 * 3600, help="store freshness in seconds")
     p.add_argument("--rate", type=float, default=2.0, help="min seconds between crt.sh calls")
     p.add_argument("--leaves", type=int, default=2, help="certificates parsed per host")
+    p.add_argument("--no-history", action="store_true",
+                   help="query current certificates only (crt.sh excludes expired "
+                        "entries) and keep no issuance history; lighter on crt.sh, "
+                        "and the cadence metric gets nothing to read")
+    p.add_argument("--history-limit", type=_positive_int, default=500,
+                   help="most recent issuances kept per host (default 500)")
     p.add_argument("--min-bucket", type=int, default=None,
                    help="minimum hosts with a certificate per emitted sector; default: "
                         "the value the selection manifest recorded, else 5")
