@@ -3,6 +3,70 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.18.0] - 2026-12-22
+
+The aggregate counts names by how their certificates are renewed, a run's logs
+can be counted by failure class, and the selection manifest records how far
+rule order moves each sector. No committed count changed.
+
+### Fixed
+- **A connection that broke while crt.sh's answer was read failed its host
+  without a retry.** The retry loop caught HTTP error statuses, failures to
+  connect and timeouts. A body cut short raised `IncompleteRead`, and a reset
+  during the read raised from the socket, and neither was caught, so the host
+  was written as not collected after one attempt. A history query for a busy
+  name, the largest answer the client asks for and the default since 0.17.0, is
+  the one most exposed. Every `OSError` and `http.client.HTTPException` is
+  retried now (`docs/METHODOLOGY.md` 9.10).
+
+### Added
+- Cadence (T31). `ananke/scoring/cadence.py` classes each name with an issuance
+  history by how its certificates were renewed over the 730 days before
+  collection: `short`, `near_ceiling`, `irregular`, `lapsed` or
+  `no_reissuance`. The interval is measured against the validity ceiling in
+  force when the earlier certificate was issued (398 days to 2026-03-14, 200
+  from 2026-03-15, then 100 and 47 on the SC-081v3 schedule), and dispersion
+  against the lifetime of the certificate replaced, so the March 2026 cut does
+  not read as change in an estate. Certificates issued within a day of each
+  other count as one renewal. The sector aggregate gains a `cadence` block:
+  names per class, names without a usable history, medians, and the lapsed
+  names whose lapse began after the last ceiling cut. It is published under the
+  same minimum, counted on the names with a history, so a sector can publish
+  cadence while its certificate counts stay suppressed. The guard checks the
+  block like the rest of the aggregate.
+- `pqc-runlog` (T24). Reads a run's logs and the store and counts retried
+  requests by class (rate limiting, each 5xx status, timeouts, broken
+  connections, DNS, TLS, empty or malformed answers), how far up the retry
+  ladder each host climbed, and what the hosts still not collected failed on.
+  It prints no host name, and its output passes the host-identifier check
+  before it is shown.
+- Rule-order ranges (T21). `pqc-select` writes each sector's count with its
+  rules last and first, and the sectors whose side of the minimum depends on
+  the order. `pqc-select --ranges-from config/targets.yaml` adds them to a
+  manifest written before 0.18.0, and refuses when the rules file is not the
+  one the manifest pins or the target list does not hold its counts.
+- `pqc-collect --timeout` sets how long the client waits for one answer
+  (default 45 seconds).
+- Both report formats print the cadence classes per published sector, and the
+  markdown report prints the range across rule orders next to each sector's
+  count.
+
+### Known limits
+- The class boundaries are this project's judgement, not yet calibrated
+  against an estate whose automation is known (T33).
+- No Splunk event carries the cadence counts (T32); the contract
+  `ananke-splunk/1` stays as it is for the lab readings of T29.
+- The committed aggregate and selection manifest predate this release, so the
+  report says that neither holds cadence or ranges yet. The next field run
+  adds both (T23).
+
+### Verified
+- `make verify` clean: 470 passed, coverage 86.79% (0.17.0: 436 passed,
+  83.70%).
+- All 34 tests in `tests/test_sprint18.py` fail against 0.17.0.
+- `docs/report.md` regenerated: the selection section and a new cadence
+  subsection each say that the committed files predate this release.
+
 ## [0.17.0] - 2026-12-20
 
 A host the run failed to read is counted apart from a host without a
