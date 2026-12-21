@@ -136,13 +136,27 @@ def section_selection(manifest: dict | None) -> str:
         "The organisation behind a domain is not looked up, so a sector is a "
         f"reading of the name. Unclassified: {cls['unclassified']} rows.",
         "",
-        "| Sector | Selected |",
-        "|---|---:|",
     ]
+    ranges = cls.get("sector_count_ranges")
+    lines += (["| Sector | Selected | Across rule orders |", "|---|---:|---:|"] if ranges
+              else ["| Sector | Selected |", "|---|---:|"])
     for sector, n in sorted(manifest["sector_counts"].items(), key=lambda kv: -kv[1]):
         flag = " (below minimum bucket, suppressed downstream)" \
             if sector in manifest.get("undersized_sectors", []) else ""
-        lines.append(f"| {sector}{flag} | {n} |")
+        span = ""
+        if ranges:
+            r = ranges.get(sector, {"min": n, "max": n})
+            span = f" | {r['min']}" + (f"-{r['max']}" if r["max"] != r["min"] else "")
+        lines.append(f"| {sector}{flag} | {n}{span} |")
+    if ranges:
+        at_stake = cls.get("threshold_at_stake") or []
+        lines += ["", "Across rule orders: the sector's count when its rules come last "
+                  "and when they come first, since the first matching rule wins. "
+                  + (f"On the minimum depending on the order: {', '.join(at_stake)}."
+                     if at_stake else "No sector crosses the minimum in either order.")]
+    else:
+        lines += ["", "This manifest predates 0.18.0 and records no count range "
+                  "across rule orders (T21)."]
     ambiguous = cls.get("ambiguous_domains", 0)
     if ambiguous:
         lines += [
@@ -378,6 +392,60 @@ def section_capability(cap: dict | None) -> str:
     return "\n".join(lines)
 
 
+_CADENCE_HEADS = ("Short", "Near ceiling", "Irregular", "Lapsed", "No reissuance")
+
+
+def section_cadence(sectors: dict | None) -> str:
+    """Issuance cadence per sector (T31), from the aggregate's cadence block."""
+    head = "### Issuance cadence\n\n"
+    block = (sectors or {}).get("cadence")
+    if not block:
+        return (head + "The aggregate predates 0.18.0 and holds no cadence counts. "
+                "The next collection run records them.\n")
+    definition = block.get("definition") or {}
+    lines = [
+        head + f"Each name with an issuance history is put in one class by how its "
+        f"certificates were renewed over the {definition.get('window_days')} days before "
+        "it was collected. Short: the median interval between renewals is at most "
+        f"{definition.get('short_max_ratio')} of the validity ceiling in force at the "
+        "earlier issuance. Near ceiling: regular renewals above that. Irregular: the "
+        "share of each certificate's lifetime used before its replacement varies by "
+        f"more than {definition.get('dispersion_max')} of its mean. Lapsed: renewed, "
+        f"with a stretch of at least {definition.get('lapse_min_days')} day without a "
+        "valid certificate. No reissuance: no renewal inside the window, which a "
+        "stagnant name, a new one and one that left public CAs share.",
+        "",
+    ]
+    published = block.get("sectors") or {}
+    if published:
+        lines += ["| Sector | Names | " + " | ".join(_CADENCE_HEADS)
+                  + " | Median interval (days) | Lapsed since the last cut |",
+                  "|---|---:|" + "---:|" * (len(_CADENCE_HEADS) + 2)]
+        for sector, v in sorted(published.items()):
+            classes = v.get("classes") or {}
+            cells = " | ".join(str(classes.get(k, 0)) for k in
+                               ("short", "near_ceiling", "irregular", "lapsed", "no_reissuance"))
+            median = v.get("median_interval_days")
+            lines.append(f"| {sector} | {v['names_in_scope']} | {cells} "
+                         f"| {median if median is not None else 'none'} "
+                         f"| {v.get('names_lapsed_since_last_step', 0)} |")
+        lines.append("")
+    else:
+        lines += ["No sector has enough names with an issuance history to publish.", ""]
+    steps = ", ".join(block.get("last_ceiling_step") or []) or "none"
+    suppressed = ", ".join(block.get("suppressed_sectors") or []) or "none"
+    lines += [
+        f"A sector is published when at least {block.get('min_bucket_size')} names have a "
+        f"history. Suppressed on that count: {suppressed}. Lapsed since the last cut "
+        f"counts renewed names whose lapse began on or after the last ceiling cut "
+        f"({steps}). A short interval shows that certificates were issued, not that "
+        "they were deployed, and a provider that renews for its customers shows its "
+        "own automation (`docs/ROTATION-CADENCE.md`).",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def build() -> str:
     sectors = load("sectors.json")
     scores = load("hndl_sector_scores.json")
@@ -395,6 +463,7 @@ def build() -> str:
         "",
         section_selection(manifest),
         section_measured(sectors),
+        section_cadence(sectors),
         section_scores(scores),
         section_active(active),
         section_capability(capability),

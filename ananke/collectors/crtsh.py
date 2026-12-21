@@ -23,11 +23,16 @@ Operational notes:
   - Issuance history comes from the metadata surface alone. The interval
     between issuances needs `not_before`, `not_after` and the serial, which the
     metadata carries, so reading history costs no certificate fetch.
+  - A connection that drops while an answer is being read is retried like a
+    timeout. Until 0.18.0 only errors raised while connecting were retried, and
+    a history query, whose answer is the largest this client asks for, failed
+    its host on the first broken read.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import logging
 import random
 import time
@@ -46,7 +51,8 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 
 # Fields kept per issuance in a host's history. Nothing here names the host:
 # the record that holds the history is keyed by host already, and the
-# aggregate never reads this list.
+# aggregate reads the list only through the cadence counts, which name no
+# issuance.
 HISTORY_FIELDS = ("serial_number", "not_before", "not_after", "entry_timestamp",
                   "issuer_ca_id")
 
@@ -110,7 +116,10 @@ class CrtShClient:
                 last_exc = exc
                 if exc.code not in RETRY_STATUS:
                     raise
-            except (urllib.error.URLError, TimeoutError) as exc:
+            except (OSError, http.client.HTTPException) as exc:
+                # OSError covers URLError, TimeoutError, a reset or refused
+                # connection and an SSL error; HTTPException covers a body cut
+                # short (IncompleteRead) and a server that hung up.
                 last_exc = exc
             backoff = (2**attempt) + random.uniform(0, 1)
             log.warning("crt.sh retry %d/%d in %.1fs (%s)",

@@ -55,6 +55,7 @@ try:  # allow both `python -m collectors.passive_cert` and direct execution
         write_json_atomic,
     )
     from ananke.config import load_milestone
+    from ananke.scoring.cadence import sector_cadence
 except ImportError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from ananke.collectors.crtsh import CrtShClient, RateLimiter
@@ -76,6 +77,7 @@ except ImportError:  # pragma: no cover
         write_json_atomic,
     )
     from ananke.config import load_milestone
+    from ananke.scoring.cadence import sector_cadence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = REPO_ROOT / "data" / "raw" / "certs"
@@ -355,6 +357,23 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
         for name, agg in emitted.items()
     }
     assert_bucket_sizes(bucket_sizes, effective_min)
+
+    # Cadence (T31) has its own denominator, the names with a usable history,
+    # so it is suppressed on that count: a sector can publish cadence while its
+    # certificate counts stay suppressed, and the other way round.
+    cadence_block: dict = sector_cadence(
+        records, effective_min,
+        is_collected=lambda rec: collection_status(rec) != NOT_COLLECTED)
+    for name in cadence_block["sectors"]:
+        try:
+            validate_sector(name)
+        except SectorLabelError as exc:
+            raise DisclosureViolation(str(exc)) from exc
+    assert_bucket_sizes(
+        {name: int(block["names_in_scope"])
+         for name, block in cadence_block["sectors"].items()},
+        effective_min)
+    payload["cadence"] = cadence_block
     assert_no_host_identifiers(payload)
 
     out = AGG_DIR / "sectors.json"
@@ -378,7 +397,7 @@ def _build_source(args) -> CertificateSource | None:
         return None
     return CrtShSource(
         load_targets(args.targets),
-        CrtShClient(rate=RateLimiter(min_interval=args.rate)),
+        CrtShClient(rate=RateLimiter(min_interval=args.rate), timeout=args.timeout),
         leaves=args.leaves,
         history=not args.no_history,
         history_limit=args.history_limit,
@@ -402,6 +421,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--targets", type=Path, default=REPO_ROOT / "config" / "targets.yaml")
     p.add_argument("--ttl", type=int, default=7 * 24 * 3600, help="store freshness in seconds")
     p.add_argument("--rate", type=float, default=2.0, help="min seconds between crt.sh calls")
+    p.add_argument("--timeout", type=_positive_int, default=45,
+                   help="seconds to wait for one crt.sh answer (default 45); a history "
+                        "query for a busy name can take longer")
     p.add_argument("--leaves", type=int, default=2, help="certificates parsed per host")
     p.add_argument("--no-history", action="store_true",
                    help="query current certificates only (crt.sh excludes expired "

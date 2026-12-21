@@ -25,7 +25,9 @@ issuing CA id), at most the 500 most recent per host, and still fetches and
 parses only the current certificates, two per host. The cadence metric in
 `ROTATION-CADENCE.md` reads dates only, so it needs no wider `--leaves`. A run
 that uses `--no-history` keeps the old scope and has to say so here before it
-starts.
+starts. A history query for a busy name returns the largest answer the client
+asks for, and `--timeout` (default 45 seconds) sets how long it waits; from
+0.18.0 a connection that breaks while the answer is read is retried.
 
 **Suppression threshold.** Set it once, at selection. `pqc-select
 --min-bucket` writes it into the manifest, and aggregation and scoring read it
@@ -55,10 +57,19 @@ mkdir -p "runs/$RUN_ID"
 pqc-select --ranking "$RANKING" --suffix .pl --top "$TOP" --min-bucket "$MIN_BUCKET" 2>&1 | tee "runs/$RUN_ID/select.log"
 pqc-collect --targets config/targets.yaml -v 2>&1 | tee "runs/$RUN_ID/collect.log"
 pqc-collect --aggregate-only 2>&1 | tee "runs/$RUN_ID/aggregate.log"
+pqc-runlog runs/$RUN_ID/collect*.log | tee "runs/$RUN_ID/failures.md"
 pqc-report --format md --out docs/report.md
 ```
 
-`runs/` holds host names and stays out of version control.
+`runs/` holds host names and stays out of version control. `failures.md` holds
+counts only: it is what this record quotes for failure classes (T24).
+
+A rerun without `--force` asks again only for the hosts the previous pass did
+not collect, so a run that ends with hosts not collected is repeated with a
+new log file for each pass, `collect-1.log`, `collect-2.log` and so on, and
+`pqc-runlog` reads them together. When the targets file is kept and the
+ranking is not, `pqc-select --ranges-from config/targets.yaml` adds the
+rule-order ranges (T21) to the committed manifest without a new selection.
 
 ## 3. Run record: 2026-08-06
 

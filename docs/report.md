@@ -1,6 +1,6 @@
 # PQC Crypto-Agility Assessment: Report
 
-Generated 2026-12-20 from committed aggregates. Host-level data was not read for this report.
+Generated 2026-12-21 from committed aggregates. Host-level data was not read for this report.
 
 Counts in this report are read from certificates, handshakes, logs or exports. Where a figure is derived, assumed, or supplied by the party the report is for, the sentence that carries it says so, and the underlying record keeps the same distinction in its `provenance` field.
 
@@ -22,6 +22,8 @@ Sectors come from keyword rules matched against each domain name, in ruleset `cl
 | healthcare (below minimum bucket, suppressed downstream) | 2 |
 | legal (below minimum bucket, suppressed downstream) | 1 |
 
+This manifest predates 0.18.0 and records no count range across rule orders (T21).
+
 **Classification ambiguity.** 4 domain(s) matched rules from more than one sector and were resolved by config order. Colliding rule sets, with counts:
 
 - `energy.contains:oze | media.contains:radio` : 1
@@ -40,6 +42,10 @@ No sector cleared the minimum bucket, so nothing is published at sector level.
 Disclosure policy: sector granularity, minimum bucket 5 counted on hosts with a certificate, from the value the selection manifest recorded. Suppressed: education.
 
 _Certificate dimensions describe the served leaf certificate only. They say nothing about the negotiated TLS key exchange, and therefore nothing about PQC readiness of the key agreement. See README section 'What this assessment will not tell you'._
+
+### Issuance cadence
+
+The aggregate predates 0.18.0 and holds no cadence counts. The next collection run records them.
 
 ## 3. HNDL exposure
 

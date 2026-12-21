@@ -2,7 +2,8 @@
 
 Project codename: ANANKE. See `README.md` for the naming convention.
 
-Version 15.2, 2026-12-20: section 9.9 records the defect sprint 17 closed.
+Version 15.3, 2026-12-22: section 9.10 records the defect sprint 18 closed.
+Version 15.2 (2026-12-20): section 9.9 records the defect sprint 17 closed.
 Version 15.1 (2026-12-20): each claim says in its sentence what it rests on,
 with no bracketed labels. Version 15.0 (2026-11-15) moved the per-sprint ledger
 to `CHANGELOG.md` alone, updated the HAWK citation in 1.1, moved the rejected
@@ -471,6 +472,20 @@ The class is a failure of the instrument counted as a fact about the subject.
 The fix gives every host record a collection status, splits the aggregate's
 count into three that add up to `hosts_observed`, raises on an answer that is
 not a list, and makes a not-collected record never fresh.
+
+### 9.10 Sprint 18: a broken read was not retried
+
+Until 0.18.0 the crt.sh client retried an HTTP error status, a failure to
+connect and a timeout. A connection that broke while the answer was being
+read raised `IncompleteRead` or a reset from the socket, which the retry loop
+did not catch, so the host failed on the first broken read. The answer most
+exposed to it is a history query for a busy name, the largest answer the
+client asks for and, from 0.17.0, the default. It survived because the tests
+raised errors at connection time only. The class is a retry policy written for
+the failures someone had seen. The loop now retries every `OSError` and
+`http.client.HTTPException`, which covers both, and `pqc-runlog` counts broken
+connections as a class of their own, so the next run says how often it
+happens (T24).
 
 ## 10. Open items
 

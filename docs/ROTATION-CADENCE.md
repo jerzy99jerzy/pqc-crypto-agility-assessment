@@ -1,7 +1,9 @@
 # Rotation cadence as a crypto-agility proxy
 
-Status: proposal. Collection keeps the issuance history from 0.17.0; the
-metric itself is not implemented (T31).
+Status: counted from 0.18.0. Collection keeps the issuance history from
+0.17.0, and the sector aggregate carries the cadence counts from 0.18.0 (T31).
+The thresholds are this project's judgement and have not been calibrated
+against an estate whose automation is known (open question 3).
 Drafted: 2026-08-06
 Companion document: `COMPETITORS.md`
 
@@ -70,6 +72,52 @@ For each registrable domain in scope, over a fixed observation window:
 The output is a capability band per entity, reported next to the algorithm mix
 and never folded into it.
 
+## Definition as implemented
+
+`ananke/scoring/cadence.py` computes the metric from a host's issuance history.
+A host is one name, because the collector asks crt.sh about the name itself,
+not about its subdomains.
+
+- **Renewals.** Issuances whose `not_before` falls within one day of each other
+  count as one renewal, so an RSA and an ECDSA certificate issued together, or
+  a precertificate logged apart from its certificate, do not shorten the
+  interval.
+- **Window.** The 730 days before the record was collected. An interval counts
+  when its later renewal falls inside the window.
+- **Interval to ceiling.** Each interval divided by the validity ceiling in
+  force when the earlier certificate was issued: 825 days from 2018-03-01, 398
+  from 2020-09-01, then the SC-081v3 steps of 200, 100 and 47 days. An interval
+  that starts before 2018-03-01 has no ceiling here and is left out.
+- **Dispersion.** The coefficient of variation of the renewal fraction, which is
+  the interval divided by the lifetime of the certificate it replaced. This
+  departs from the variance of the interval in the definition above. An
+  automated client that renews a 90-day certificate after 60 days keeps a
+  fraction of 0.67 when the ceiling falls from 398 to 200 days, while its ratio
+  to the ceiling doubles from 0.15 to 0.30, so dispersion over that ratio would
+  read the rule change as irregularity. A person who renews a yearly
+  certificate a month before it expires keeps a steady fraction too, and a
+  scramble shows as a fraction that varies.
+- **Lapse.** A stretch of at least one day inside the window with no valid
+  certificate for the name, counted on the union of all validity periods, and
+  including a lapse still open when the record was collected.
+
+Each name gets one class, decided in this order: no renewal inside the window
+(`no_reissuance`); renewed, with a lapse (`lapsed`); two renewals or more and a
+dispersion above 0.25 (`irregular`); a median interval at most half the
+ceiling (`short`); the rest (`near_ceiling`). The aggregate also counts the
+lapsed names whose lapse began on or after the last ceiling cut before
+collection, so behaviour across the 2026-03-15 step can be read once a run
+holds it.
+
+Per sector the aggregate publishes the names in each class, the names without a
+usable history, the medians of the interval in days, of the interval to
+ceiling, of the renewal fraction and of the dispersion, and the names whose
+kept history was cut inside the window. A sector is published when at least the
+minimum number of names have a usable history, the same minimum as the
+certificate counts, counted on the names these counts describe. A sector can
+therefore publish cadence while its certificate counts stay suppressed, which
+is the case when many of its names have no current certificate.
+
 ## Regulatory context that reshapes the metric
 
 Maximum validity for publicly trusted TLS certificates is being cut on a
@@ -119,7 +167,8 @@ change mechanism works. It can be read only if historical records are retained.
 The metric needs historical issuance records. A collection run filtered to
 currently valid certificates discards the rows the metric reads, so retention
 scope has to be decided before the first real run, or the run has to be
-repeated. From 0.17.0 the collector keeps them: one query per host with expired
+repeated. From 0.17.0 the collector keeps them, and from 0.18.0 the aggregate
+reads them through the cadence counts alone: one query per host with expired
 entries included, every issuance kept once per serial as `not_before`,
 `not_after`, `entry_timestamp`, serial and issuing CA id, at most the 500 most
 recent per host. The dates come from the metadata surface, so no past
@@ -128,7 +177,8 @@ certificate is fetched. A run with `--no-history` keeps none.
 ## Open questions
 
 1. Observation window length, traded off against crt.sh query cost and against
-   the ambiguity of the stagnant class.
+   the ambiguity of the stagnant class. The implementation uses 730 days, long
+   enough to hold two renewals of a certificate at the 398-day ceiling.
 2. Whether cadence enters the HNDL score as an input or stays a separate axis.
    In our judgement a separate axis is easier to defend: cadence is capability,
    HNDL is exposure, and averaging them hides the case that matters most, long

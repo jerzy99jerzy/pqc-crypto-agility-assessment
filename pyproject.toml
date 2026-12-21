@@ -36,6 +36,7 @@ pqc-fixture     = "ananke.fixture:main"
 pqc-crosscheck  = "ananke.collectors.crosscheck:main"
 pqc-keys        = "ananke.collectors.keys:main"
 pqc-splunk      = "ananke.reporting.splunk_export:main"
+pqc-runlog      = "ananke.collectors.runlog:main"
 
 [tool.setuptools]
 # One namespace. Five top-level packages named `collectors`, `scoring` and
