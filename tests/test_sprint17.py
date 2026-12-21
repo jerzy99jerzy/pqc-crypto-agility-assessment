@@ -310,7 +310,8 @@ def test_the_history_flags_reach_the_source(tmp_path):
     targets = tmp_path / "targets.yaml"
     targets.write_text("sectors:\n  finance:\n    - a.example.test\n", encoding="utf-8")
     args = argparse.Namespace(source="crtsh", pem_dir=None, sector=None, targets=targets,
-                              rate=0.0, leaves=2, no_history=True, history_limit=7)
+                              rate=0.0, leaves=2, no_history=True, history_limit=7,
+                              timeout=45)
     src = passive_cert._build_source(args)
     assert src.history is False
     assert src.history_limit == 7

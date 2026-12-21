@@ -28,6 +28,7 @@ import argparse
 import csv
 import datetime as dt
 import hashlib
+import json
 import logging
 import sys
 from collections import Counter
@@ -81,6 +82,34 @@ def matching_rules(domain: str, rules: dict) -> list[tuple[str, str]]:
             if d.endswith(str(suffix).lower()):
                 hits.append((sector, f"{sector}.suffix:{suffix}"))
     return hits
+
+
+def sector_count_ranges(domains, rules: dict) -> dict[str, dict[str, int]]:
+    """Each sector's count at the two ends of every order of the sector rules (T21).
+
+    First match wins, so a domain that matches rules of more than one sector
+    goes to whichever sector comes first in the config. Put a sector last and
+    it keeps only the domains no other sector matches; put it first and it also
+    takes every contested domain it matches. Both ends are reachable for each
+    sector, so the range is exact, and on a sector of 8 one contested domain
+    moves the count by 12.5%.
+    """
+    sure: Counter[str] = Counter()
+    contested: Counter[str] = Counter()
+    for domain in domains:
+        matched = {sector for sector, _rule in matching_rules(domain, rules)}
+        if len(matched) == 1:
+            sure[next(iter(matched))] += 1
+        else:
+            for sector in matched:
+                contested[sector] += 1
+    return {sector: {"min": sure[sector], "max": sure[sector] + contested[sector]}
+            for sector in sorted(set(sure) | set(contested))}
+
+
+def threshold_at_stake(ranges: dict[str, dict[str, int]], min_bucket: int) -> list[str]:
+    """Sectors whose side of the minimum depends on the order of the rules."""
+    return sorted(s for s, r in ranges.items() if r["min"] < min_bucket <= r["max"])
 
 
 def classify(domain: str, rules: dict) -> tuple[str, str]:
@@ -137,6 +166,7 @@ def select(ranking: Path, rules_path: Path, suffix: str | None, top: int | None,
 
     counts = {s: len(v) for s, v in sectors.items()}
     undersized = sorted(s for s, n in counts.items() if n < min_bucket)
+    ranges = sector_count_ranges((domain for _rank, domain in rows), rules)
 
     manifest = {
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),
@@ -154,6 +184,8 @@ def select(ranking: Path, rules_path: Path, suffix: str | None, top: int | None,
             "unclassified": rule_hits.get("none", 0),
             "ambiguous_domains": ambiguous,
             "rule_collisions": dict(collisions),
+            "sector_count_ranges": ranges,
+            "threshold_at_stake": threshold_at_stake(ranges, min_bucket),
             "ambiguity_note": (
                 "Domains matched by rules from more than one sector. Resolved by "
                 "config order, first match wins. Counted here rather than resolved "
@@ -177,9 +209,40 @@ def select(ranking: Path, rules_path: Path, suffix: str | None, top: int | None,
     return sectors, manifest
 
 
+def add_ranges(manifest_path: Path, targets_path: Path, rules_path: Path) -> dict:
+    """Write rule-order ranges into a manifest that predates them.
+
+    The selected domains are enough: a domain no sector matched cannot move
+    into a sector under any order, so the ranges from the target list equal the
+    ranges from the whole ranking. The manifest is changed only when the rules
+    file is the one it pins and the target list holds the counts it records.
+    """
+    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    cls = manifest["classification"]
+    if sha256_file(rules_path) != cls.get("rules_sha256"):
+        raise ValueError(f"{rules_path.name} is not the rules file the manifest pins")
+    doc = yaml.safe_load(Path(targets_path).read_text(encoding="utf-8")) or {}
+    sectors = doc.get("sectors") or {}
+    counts = {s: len(v or []) for s, v in sectors.items()}
+    if counts != manifest.get("sector_counts"):
+        raise ValueError(f"{targets_path.name} holds {counts}, the manifest records "
+                         f"{manifest.get('sector_counts')}")
+    rules = load_rules(rules_path)
+    ranges = sector_count_ranges((d for hosts in sectors.values() for d in hosts or []), rules)
+    cls["sector_count_ranges"] = ranges
+    cls["threshold_at_stake"] = threshold_at_stake(ranges, int(manifest["min_bucket_size"]))
+    cls["ranges_added_at"] = dt.datetime.now(dt.UTC).isoformat()
+    assert_no_host_identifiers(manifest)
+    write_json_atomic(manifest_path, manifest)
+    return manifest
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Build a target list from a public ranking")
-    p.add_argument("--ranking", type=Path, required=True, help="Tranco-style rank,domain CSV")
+    p.add_argument("--ranking", type=Path, help="Tranco-style rank,domain CSV")
+    p.add_argument("--ranges-from", type=Path, metavar="TARGETS",
+                   help="add rule-order ranges to the existing manifest from this target "
+                        "list, without a ranking; changes nothing else")
     p.add_argument("--rules", type=Path, default=DEFAULT_RULES)
     p.add_argument("--suffix", default=None, help="restrict to a ccTLD, e.g. .pl")
     p.add_argument("--top", type=int, default=None, help="highest rank to consider")
@@ -192,6 +255,21 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 
+    if args.ranges_from is not None:
+        if not args.ranges_from.is_file() or not args.manifest_out.is_file():
+            log.error("--ranges-from needs %s and %s", args.ranges_from, args.manifest_out)
+            return 2
+        try:
+            manifest = add_ranges(args.manifest_out, args.ranges_from, args.rules)
+        except ValueError as exc:
+            log.error("%s", exc)
+            return 3
+        for sector, r in manifest["classification"]["sector_count_ranges"].items():
+            log.info("  %-14s %3d-%d", sector, r["min"], r["max"])
+        log.info("manifest: %s", args.manifest_out)
+        return 0
+    if args.ranking is None:
+        p.error("--ranking is required unless --ranges-from is given")
     if not args.ranking.exists():
         log.error("ranking file not found: %s", args.ranking)
         return 2
@@ -226,6 +304,10 @@ def main(argv: list[str] | None = None) -> int:
         for rule_set, n in sorted(manifest["classification"]["rule_collisions"].items(),
                                   key=lambda kv: -kv[1]):
             log.warning("  %-60s %d", rule_set, n)
+    at_stake = manifest["classification"]["threshold_at_stake"]
+    if at_stake:
+        log.warning("on the minimum of %d depending on rule order: %s",
+                    manifest["min_bucket_size"], ", ".join(at_stake))
     return 0
 
 

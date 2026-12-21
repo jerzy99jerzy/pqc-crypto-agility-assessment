@@ -454,13 +454,15 @@ pqc-crypto-agility-assessment/
 │   │   ├── certparse.py      #     X.509 dimension extraction, PQC OID aware, never raises
 │   │   ├── store.py          #     idempotent per-host store, atomic writes, TTL, collection status
 │   │   ├── disclosure.py     #     scope statement as an executable guard
-│   │   ├── select_targets.py #     ranking to targets and a committed selection manifest
+│   │   ├── select_targets.py #     ranking to targets, a committed manifest, rule-order ranges
 │   │   ├── crosscheck.py     #     reported estate vs public CT footprint, counts only
 │   │   ├── keys.py           #     at-rest key inventory: the wrapping layer, counts only
+│   │   ├── runlog.py         #     crt.sh failure classes from run logs, counts only
 │   │   └── passive_cert.py   #     CLI: collect, then aggregate to sector level
 │   ├── active/
 │   │   └── handshake_demo.py # Modality B: allowlisted targets only, preflight gated
 │   ├── scoring/
+│   │   ├── cadence.py        #   issuance cadence per name and sector, ceiling-relative
 │   │   ├── hndl_score.py     #   scoring engine, no hardcoded constants
 │   │   └── weights.yaml      #   milestone, weights, sector horizons, assumptions
 │   ├── inventory/
@@ -491,7 +493,7 @@ pqc-crypto-agility-assessment/
 │   ├── THREAT-MODEL.md       #   adversaries against the guard and the number
 │   ├── DECISIONS.md          #   decisions, rejected options, and what would reopen each
 │   ├── COMPETITORS.md        #   what else exists, and what that leaves standing
-│   ├── ROTATION-CADENCE.md   #   issuance cadence as a capability proxy, proposed
+│   ├── ROTATION-CADENCE.md   #   issuance cadence as a capability proxy, counted from 0.18.0
 │   ├── FIELD-RUN.md          #   first real run: protocol and observed failures
 │   ├── SPLUNK.md             #   the Splunk export: contract, transport, receiving side
 │   └── report.md             #   generated
@@ -515,6 +517,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint15.py      #   layout exemption, report drift, citations, prose lint, threshold
 │   ├── test_sprint16.py      #   Splunk export, dashboard budget, prose without labels
 │   ├── test_sprint17.py      #   hosts not collected, issuance history
+│   ├── test_sprint18.py      #   cadence across the 2026 cut, failure classes, rule order
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
@@ -604,8 +607,12 @@ Outputs:
 Watch the console for a rule-collision warning. When a domain matches more than
 one sector, the manifest records it. Narrow the matching token in
 `config/classification.yaml`; reordering the rules would change which sector
-wins and move published counts (T7, T21). Sector keys there must match the keys
-in `ananke/scoring/weights.yaml`.
+wins and move published counts (T7). From 0.18.0 the manifest records how far:
+each sector's count with its rules last and first, and the sectors whose side
+of the minimum depends on the order (T21). `pqc-select --ranges-from
+config/targets.yaml` adds the ranges to a manifest written before 0.18.0, if
+the rules file is the one the manifest pins. Sector keys there must match the
+keys in `ananke/scoring/weights.yaml`.
 
 Skip this stage if you supply `config/targets.yaml` by hand. Its shape:
 
@@ -634,8 +641,10 @@ crt.sh holds no current certificate is collected, without a certificate. The
 run ends with a log line counting the hosts not collected. The same query
 returns expired entries too, and the record keeps every issuance as dates and a
 serial number, at most the 500 most recent (`--history-limit`), for the cadence
-metric in [`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md) (T31). Only
-current certificates are fetched. `--no-history` asks crt.sh for current
+metric in [`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md). Only
+current certificates are fetched. A history query for a busy name returns the
+largest answer this client asks for; `--timeout` (default 45 seconds) sets how
+long to wait for it. `--no-history` asks crt.sh for current
 entries only and keeps no history, which is lighter on crt.sh and leaves the
 cadence metric nothing to read.
 
@@ -643,7 +652,10 @@ crt.sh is a free community service with rate limits. The client backs off and
 retries, so a large target list takes a long time. The first real run kept no
 log, and its crt.sh errors could not be told apart afterwards;
 [`docs/FIELD-RUN.md`](./docs/FIELD-RUN.md) gives the protocol, with every
-command under `tee`. Then aggregate to sector level:
+command under `tee`. `pqc-runlog` reads those logs and the store and counts
+retries and failures by class: rate limiting, each 5xx status, timeouts,
+broken connections, answers that are empty or not JSON. It prints no host
+name. Then aggregate to sector level:
 
 ```bash
 pqc-collect --aggregate-only
@@ -654,7 +666,14 @@ counts its observed hosts three ways: with a parsed certificate, without a
 current certificate, and not collected. A sector in which fewer hosts have a
 parsed certificate than the threshold the selection manifest recorded (default
 5) is dropped, and the write is refused if a host identifier would reach the
-aggregate. The issuance history stays in the raw store. A different `--min-bucket` here fails with exit 2,
+aggregate. The issuance history stays in the raw store; the aggregate carries
+only the cadence counts computed from it. Each name with a history is put in
+one class by how its certificates were renewed over the 730 days before it was
+collected: short, near the ceiling, irregular, lapsed, or not renewed in the
+window, with the interval measured against the validity ceiling in force at
+each issuance. Cadence has its own minimum, counted on the names with a
+history, so a sector can publish cadence while its certificate counts stay
+suppressed. A different `--min-bucket` here fails with exit 2,
 unless `--min-bucket-override-reason` gives the reason, which the aggregate
 records.
 
@@ -835,7 +854,12 @@ Known gaps that change the published numbers, each with its item in
 [`TODO.md`](./TODO.md):
 
 - Sector classification is keyword-based, so rule order is a free parameter
-  that moves published counts (T7, T21).
+  that moves published counts (T7). The committed selection manifest predates
+  the range that measures it (T21) until the next run adds it.
+- The cadence classes rest on thresholds this project chose and has not yet
+  calibrated against an estate whose automation is known
+  ([`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md)), and the committed
+  aggregate predates them.
 - No handshake record is committed and no `self` host is declared (T1, T2).
 - The only real collection, from 2026-08-06, covers one sector of nine, and
   that sector is below the minimum bucket, so the committed aggregate publishes

@@ -142,7 +142,9 @@ recently logged of them (`--leaves`) and parses those. Every entry, expired or
 not, goes into the host's issuance history as dates, serial and issuing CA id,
 once per serial, so a precertificate and its certificate count as one issuance,
 at most the 500 most recent per host. The history is for the cadence metric
-(`docs/ROTATION-CADENCE.md`) and stays in the raw store. `--no-history` returns
+(`docs/ROTATION-CADENCE.md`) and stays in the raw store; from 0.18.0 the
+aggregate carries the cadence counts computed from it, and nothing else of
+it. `--no-history` returns
 to the scope before 0.17.0: crt.sh excludes expired entries and no history is
 kept.
 

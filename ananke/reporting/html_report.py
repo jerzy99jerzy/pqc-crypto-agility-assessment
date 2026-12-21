@@ -29,6 +29,7 @@ import html
 import json
 
 from ananke.reporting.limitations import LIMITATIONS
+from ananke.scoring.cadence import CLASSES as CADENCE_CLASSES
 
 # Where the counts come from, in the header. Until 0.16.0 each heading carried
 # a "measured" chip and the header a provenance value for the reader to decode.
@@ -69,6 +70,34 @@ def _hosts_sentence(agg: dict) -> str:
             f"{esc(agg.get('hosts_with_certificate', 0))} with a readable certificate, "
             f"{esc(without)} without a current certificate, {esc(missing)} not "
             "collected. The split below counts the first group only.</p>")
+
+
+_CADENCE_HEADS = {"short": "Short", "near_ceiling": "Near ceiling", "irregular": "Irregular",
+                  "lapsed": "Lapsed", "no_reissuance": "No reissuance"}
+
+
+def _cadence_section(payload: dict) -> str:
+    """Cadence classes per published sector, or nothing before 0.18.0 or without data."""
+    block = payload.get("cadence") or {}
+    published = block.get("sectors") or {}
+    if not published:
+        return ""
+    heads = "".join(f"<th>{esc(_CADENCE_HEADS[c])}</th>" for c in CADENCE_CLASSES)
+    rows = "".join(
+        f"<tr><td>{esc(sector)}</td><td class='n'>{esc(v['names_in_scope'])}</td>"
+        + "".join(f"<td class='n'>{esc(v['classes'].get(c, 0))}</td>" for c in CADENCE_CLASSES)
+        + f"<td class='n'>{esc(v.get('median_interval_days'))}</td></tr>"
+        for sector, v in sorted(published.items()))
+    window = esc((block.get("definition") or {}).get("window_days", "?"))
+    return f"""
+<h2><span class="num">cadence</span>How each sector replaces its certificates</h2>
+<p class="lede">Names counted by how their certificates were renewed over the last
+{window} days, read from the issuance dates in Certificate Transparency. A lapse is
+a day or more with no valid certificate for the name. Bands are relative to the
+validity ceiling in force at each issuance, so the ceiling cuts of the CA/Browser
+Forum do not read as change in an estate.</p>
+<table class="bands"><thead><tr><th>Sector</th><th>Names</th>{heads}<th>Median interval, days</th></tr></thead>
+<tbody>{rows}</tbody></table>"""
 
 
 def render_html(sectors_payload: dict, scores_payload: dict | None,
@@ -203,6 +232,7 @@ const MS_DEFAULT={ms_year};
   Milestone: {esc(milestone)}{" · first-party estate" if first_party else ""}.</p>
 </header>
 {"".join(sections)}
+{_cadence_section(sectors_payload)}
 {chart}
 {limits}
 <footer><span>counts and dates only, by construction</span>
