@@ -19,10 +19,13 @@ Finished items move to the list at the end with the release they landed in.
 ## Defects and gaps that affect the numbers
 
 ### T21 Sensitivity of classification rule order
-- Status: `ready`
+- Status: `ready`; the code is in 0.18.0, and the committed manifest lacks the
+  ranges until a run adds them
 - First match wins, and on a sector of 8 hosts one colliding domain is 12.5% of
   the denominator, so rule order in `config/classification.yaml` is a free
-  parameter that moves published counts.
+  parameter that moves published counts. From 0.18.0 `pqc-select` writes each
+  sector's count with its rules last and first, and `pqc-select --ranges-from`
+  adds them to a manifest written before.
 - Acceptance test: the selection manifest reports, per sector, the count range
   across all orderings of the colliding rules, and the report prints it next to
   the count.
@@ -96,6 +99,17 @@ Finished items move to the list at the end with the release they landed in.
   every unrecognised algorithm resolving to `None` rather than `False` (the
   sprint 6 failure mode, on a new input).
 
+### T33 Calibrate the cadence thresholds
+- Status: `blocked-external` (needs an estate whose automation is known)
+- The class boundaries in `ananke/scoring/cadence.py` (half the ceiling, a
+  dispersion of 0.25, a lapse of one day, a window of 730 days) are this
+  project's judgement. Nothing has tested them on names whose renewal process
+  is known.
+- Acceptance test: a reference set of names with a documented renewal process,
+  automated and manual, classified by the tool, the confusion counted, and the
+  thresholds kept or moved with the result recorded in
+  `docs/ROTATION-CADENCE.md`.
+
 ## Ready to do in-repo
 
 ### T4 Verify Defender, Sentinel and Resource Graph schema against a live tenant
@@ -160,15 +174,15 @@ Finished items move to the list at the end with the release they landed in.
 ### T23 Complete the field run across every selected sector
 - Status: `ready`
 - The 2026-08-06 run produced records for education only, one sector of nine.
-  From 0.17.0 a run keeps each host's issuance history by default, which T31
-  reads, and a rerun asks again for every host the previous run did not
-  collect.
+  From 0.17.0 a run keeps each host's issuance history by default, which the
+  cadence counts read from 0.18.0, and a rerun asks again for every host the
+  previous run did not collect.
 - Acceptance test: all selected sectors collected under `tee`, the log kept
   under `runs/`, and the run recorded in `docs/FIELD-RUN.md` with the same
   structure as the first.
 
 ### T24 Characterise crt.sh failure modes from a captured log
-- Status: `ready` after T23
+- Status: `ready` after T23; `pqc-runlog` (0.18.0) counts the classes
 - The first run's errors were not captured, so they are known to have happened
   and not known to have been rate limiting, timeouts, 5xx or a mixture.
 - Acceptance test: `docs/FIELD-RUN.md` gives counts per failure class from a
@@ -191,15 +205,15 @@ Finished items move to the list at the end with the release they landed in.
   in `docs/SPLUNK.md` and the pinned field set in `tests/test_sprint16.py`
   updated together, and the dashboard's sector table showing them.
 
-### T31 Compute the cadence metric from issuance history
-- Status: `ready` after T23
-- `docs/ROTATION-CADENCE.md` defines the metric; from 0.17.0 the raw store keeps
-  what it reads. Nothing computes it yet.
-- Acceptance test: a per-sector count of names in each cadence class, with the
-  interval, its dispersion and the gaps measured relative to the validity
-  ceiling in force at each issuance, guarded like every other count and
-  suppressed under the same minimum; a test on a synthetic history that crosses
-  the March 2026 ceiling change.
+### T32 Export the cadence counts to Splunk
+- Status: `ready` after T29
+- From 0.18.0 the sector aggregate carries a cadence block, and no export event
+  carries it, for the reason T30 gives: the contract `ananke-splunk/1` and the
+  lab readings of T29 were fixed before it existed.
+- Acceptance test: an event per published cadence sector under a contract
+  version that says what changed, the contract table in `docs/SPLUNK.md` and the
+  pinned field sets updated together, and a dashboard panel that shows the
+  classes with their denominator.
 
 ### T27 Make the architecture block index executable
 - Status: `ready`
@@ -235,6 +249,10 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Cadence: each name with an issuance history is classed by how its
+  certificates were renewed over 730 days, with intervals measured against the
+  validity ceiling in force at each issuance, and each sector publishes the
+  classes under the minimum counted on the names with a history (T31, 0.18.0)
 - Collection status: a host the run failed to read is counted as not collected,
   apart from a host with no current certificate in CT; crt.sh answers that are
   not a list raise; a rerun asks again for hosts not collected. Issuance
