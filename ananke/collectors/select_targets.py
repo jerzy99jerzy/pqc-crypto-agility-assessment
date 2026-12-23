@@ -30,6 +30,7 @@ import datetime as dt
 import hashlib
 import json
 import logging
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -209,6 +210,126 @@ def select(ranking: Path, rules_path: Path, suffix: str | None, top: int | None,
     return sectors, manifest
 
 
+DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
+URL_RE = re.compile(r"https?://\S+")
+
+
+class SeedError(ValueError):
+    """A seed list that cannot become a selection as it stands."""
+
+
+def _frame(frame_id: str, value) -> tuple[str, str | None]:
+    """A frame's name and URL. A frame written as one string keeps its URL inline."""
+    if isinstance(value, dict):
+        name, url = str(value.get("name") or "").strip(), value.get("url")
+    else:
+        text = str(value or "")
+        found = URL_RE.search(text)
+        name, url = URL_RE.sub("", text).strip().rstrip(".").strip(), found.group(0) if found else None
+    if not name:
+        raise SeedError(f"frame {frame_id!r} has no name")
+    return name, url
+
+
+def load_seed(path: Path) -> dict:
+    """Read and check a seed list: sectors of named entities, each from a frame.
+
+    A seed names entities by hand from public registers instead of reading
+    sectors off domain names. Everything that makes it a fair sample has to be
+    checkable, so it is refused when a domain is malformed or appears twice, when
+    a sector label is not a plain token, or when a sector cites a frame the file
+    does not define.
+    """
+    from ananke.collectors.sources import SectorLabelError, validate_sector
+
+    doc = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    frames = {}
+    for frame_id, value in (doc.get("frames") or {}).items():
+        frames[str(frame_id)] = _frame(str(frame_id), value)
+    sectors: dict[str, dict] = {}
+    seen: dict[str, str] = {}
+    problems: list[str] = []
+    for label, block in (doc.get("sectors") or {}).items():
+        try:
+            sector = validate_sector(str(label))
+        except SectorLabelError as exc:
+            problems.append(str(exc))
+            continue
+        block = block or {}
+        cited = [str(f) for f in block.get("frames") or []]
+        if not cited:
+            problems.append(f"{sector}: no frame cited")
+        problems += [f"{sector}: frame {f!r} is not defined" for f in cited if f not in frames]
+        names = []
+        for domain in (block.get("entities") or {}):
+            name = str(domain).strip().lower()
+            if not DOMAIN_RE.match(name):
+                problems.append(f"{sector}: {domain!r} is not a domain name")
+                continue
+            if name in seen:
+                problems.append(f"{name} is listed under {seen[name]} and {sector}")
+                continue
+            seen[name] = sector
+            names.append(name)
+        sectors[sector] = {"frames": cited, "domains": sorted(names)}
+    if not sectors:
+        problems.append("no sectors")
+    if problems:
+        raise SeedError("; ".join(problems))
+    return {"built": doc.get("built"), "min_bucket": doc.get("min_bucket"),
+            "frames": frames, "sectors": sectors}
+
+
+def select_from_seed(seed_path: Path, min_bucket: int) -> tuple[dict[str, list[str]], dict]:
+    """Targets and a manifest from a seed list. The manifest names no domain.
+
+    Sector membership here comes from the frame an entity was taken from, so no
+    rule order can move a count: the range of every sector is its count.
+    """
+    seed = load_seed(seed_path)
+    if seed["min_bucket"] is not None and int(seed["min_bucket"]) != min_bucket:
+        raise SeedError(f"the seed asks for a minimum of {seed['min_bucket']} and the "
+                        f"command for {min_bucket}; make them agree")
+    sectors = {s: b["domains"] for s, b in seed["sectors"].items() if b["domains"]}
+    counts = {s: len(v) for s, v in sectors.items()}
+    used = sorted({f for b in seed["sectors"].values() for f in b["frames"]})
+    citing = {f: sorted(s for s, b in seed["sectors"].items() if f in b["frames"]) for f in used}
+    manifest = {
+        "generated_at": dt.datetime.now(dt.UTC).isoformat(),
+        "provenance": "reported",
+        "source": {
+            "kind": "seed",
+            "file_name": Path(seed_path).name,
+            "file_sha256": sha256_file(seed_path),
+            "built": seed["built"],
+            "entities": sum(counts.values()),
+            "frames": {f: {"name": seed["frames"][f][0], "sectors": citing[f]} for f in used},
+        },
+        "filters": None,
+        "classification": {
+            "method": "seed",
+            "note": ("Each entity was taken from a public register or a named group of "
+                     "operators, the frame its sector cites. No rule reads the domain "
+                     "name, so rule order moves nothing."),
+            "sector_count_ranges": {s: {"min": n, "max": n} for s, n in counts.items()},
+            "threshold_at_stake": [],
+        },
+        "sector_counts": counts,
+        "undersized_sectors": sorted(s for s, n in counts.items() if n < min_bucket),
+        "min_bucket_size": min_bucket,
+        "known_bias": (
+            "Chosen by hand from registers, so the sample leans to the largest and best "
+            "known entities of each sector, which are the ones most likely to run their "
+            "certificates with care. A sector count describes those entities, not the "
+            "sector's long tail. One domain stands for each entity, so a subsidiary or "
+            "service on another domain is not seen."
+        ),
+        "bias_provenance": "inference",
+    }
+    assert_no_host_identifiers(manifest)
+    return sectors, manifest
+
+
 def add_ranges(manifest_path: Path, targets_path: Path, rules_path: Path) -> dict:
     """Write rule-order ranges into a manifest that predates them.
 
@@ -219,6 +340,10 @@ def add_ranges(manifest_path: Path, targets_path: Path, rules_path: Path) -> dic
     """
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     cls = manifest["classification"]
+    if cls.get("method") == "seed":
+        # A seed sets each sector by its frame: the ranges were written with the
+        # manifest and equal the counts. Nothing to add.
+        return manifest
     if sha256_file(rules_path) != cls.get("rules_sha256"):
         raise ValueError(f"{rules_path.name} is not the rules file the manifest pins")
     doc = yaml.safe_load(Path(targets_path).read_text(encoding="utf-8")) or {}
@@ -240,6 +365,9 @@ def add_ranges(manifest_path: Path, targets_path: Path, rules_path: Path) -> dic
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Build a target list from a public ranking")
     p.add_argument("--ranking", type=Path, help="Tranco-style rank,domain CSV")
+    p.add_argument("--seed", type=Path, metavar="SEED",
+                   help="build targets and manifest from a seed list of named entities "
+                        "instead of a ranking (docs/FIELD-RUN.md)")
     p.add_argument("--ranges-from", type=Path, metavar="TARGETS",
                    help="add rule-order ranges to the existing manifest from this target "
                         "list, without a ranking; changes nothing else")
@@ -268,8 +396,12 @@ def main(argv: list[str] | None = None) -> int:
             log.info("  %-14s %3d-%d", sector, r["min"], r["max"])
         log.info("manifest: %s", args.manifest_out)
         return 0
+    if args.seed is not None:
+        if args.ranking is not None:
+            p.error("--seed and --ranking are two ways to select; give one")
+        return _main_seed(args)
     if args.ranking is None:
-        p.error("--ranking is required unless --ranges-from is given")
+        p.error("--ranking is required unless --seed or --ranges-from is given")
     if not args.ranking.exists():
         log.error("ranking file not found: %s", args.ranking)
         return 2
@@ -308,6 +440,38 @@ def main(argv: list[str] | None = None) -> int:
     if at_stake:
         log.warning("on the minimum of %d depending on rule order: %s",
                     manifest["min_bucket_size"], ", ".join(at_stake))
+    return 0
+
+
+def _main_seed(args) -> int:
+    if not args.seed.is_file():
+        log.error("seed file not found: %s", args.seed)
+        return 2
+    if args.targets_out.exists() and not args.force:
+        log.error("%s exists; pass --force to overwrite", args.targets_out)
+        return 3
+    try:
+        sectors, manifest = select_from_seed(args.seed, args.min_bucket)
+    except SeedError as exc:
+        log.error("seed refused: %s", exc)
+        return 3
+    args.targets_out.write_text(
+        "# Generated by collectors/select_targets.py from a seed list. Git-ignored by design.\n"
+        f"# source: {manifest['source']['file_name']} "
+        f"sha256={manifest['source']['file_sha256'][:16]}...\n"
+        + yaml.safe_dump({"sectors": {k: sorted(v) for k, v in sorted(sectors.items())}},
+                         sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    write_json_atomic(args.manifest_out, manifest)
+    log.info("targets: %s", args.targets_out)
+    log.info("manifest: %s", args.manifest_out)
+    for sector, n in sorted(manifest["sector_counts"].items(), key=lambda kv: -kv[1]):
+        flag = "  (below min_bucket, will be suppressed at aggregation)" \
+            if sector in manifest["undersized_sectors"] else ""
+        log.info("  %-24s %5d%s", sector, n, flag)
+    log.info("%d entities from %d frames", manifest["source"]["entities"],
+             len(manifest["source"]["frames"]))
     return 0
 
 

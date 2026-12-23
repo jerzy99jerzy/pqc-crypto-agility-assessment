@@ -479,6 +479,7 @@ pqc-crypto-agility-assessment/
 │   └── splunk/               #   dashboard over the exported assessment
 ├── config/
 │   ├── targets.example.yaml
+│   ├── seed.example.yaml     # named entities per sector, each sector citing its frame
 │   ├── classification.yaml   # sector rules, hashed into the manifest
 │   ├── pqc_capability.yaml   # library thresholds, each with its source
 │   └── reference_hosts.yaml  # active-probe allowlist
@@ -518,6 +519,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint16.py      #   Splunk export, dashboard budget, prose without labels
 │   ├── test_sprint17.py      #   hosts not collected, issuance history
 │   ├── test_sprint18.py      #   cadence across the 2026 cut, failure classes, rule order
+│   ├── test_sprint19.py      #   selection from a seed of named entities
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
@@ -613,6 +615,22 @@ of the minimum depends on the order (T21). `pqc-select --ranges-from
 config/targets.yaml` adds the ranges to a manifest written before 0.18.0, if
 the rules file is the one the manifest pins. Sector keys there must match the
 keys in `ananke/scoring/weights.yaml`.
+
+A ranking reads sectors off domain names, so it picks whatever a keyword
+matches: faculty sites, small services, and no transport or water at all. From
+0.19.0 a sample can instead come from a seed list of named entities, each
+sector citing the frame its entities were taken from, a public register or a
+named group of operators (`config/seed.example.yaml` shows the format):
+
+```bash
+pqc-select --seed config/seed.yaml
+```
+
+The seed names organisations and is git-ignored like the targets file. The
+manifest records its SHA-256, the counts and the frame names, and no domain.
+A seed is refused when a domain is malformed or listed twice, a sector label is
+not a plain token, a cited frame is not defined, or its minimum disagrees with
+`--min-bucket`. Sectors come from the frame, so no rule order moves a count.
 
 Skip this stage if you supply `config/targets.yaml` by hand. Its shape:
 

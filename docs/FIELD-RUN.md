@@ -16,6 +16,17 @@ starts from the failures already found.
 Each of these is expensive to change afterwards, because changing it invalidates
 the store and forces a repeat of the pull.
 
+**Selection.** Up to 0.18.0 the only selection was a slice of a public ranking,
+classified by keywords in the domain name. The run of 2026-12-22 showed what
+that buys: faculty and department sites in education, small services, two
+healthcare names and one legal name, and no transport, water or digital
+infrastructure. From 0.19.0 a run can select from a seed list instead
+(`pqc-select --seed`): entities named by hand from public registers, one main
+domain each, every sector citing its frame. Before a seed run, every domain is
+checked against the system resolver, a name that does not resolve is removed,
+and the store of any earlier selection is moved aside, so the aggregate
+describes one sample.
+
 **Retention scope.** Up to 0.16.1, `CrtShClient.search` was called with
 `exclude=expired` and `--leaves` defaulted to 2, so a store held at most the two
 most recently logged unexpired certificates per host, which fits a reading of

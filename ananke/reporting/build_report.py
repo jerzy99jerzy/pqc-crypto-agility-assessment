@@ -114,6 +114,49 @@ def _pct(part: int, whole: int) -> str:
     return f"{(100.0 * part / whole):.0f}%" if whole else "n/a"
 
 
+def _section_selection_seed(manifest: dict) -> str:
+    """Section 1 for a selection built from a seed list of named entities."""
+    src = manifest["source"]
+    lines = [
+        "## 1. Selection and denominator",
+        "",
+        f"Seed list `{src['file_name']}`, SHA-256 `{src['file_sha256'][:16]}...`, built "
+        f"{src.get('built') or 'on an unrecorded date'}: {src['entities']} entities, one "
+        "domain each. Each sector cites the frame its entities were taken from, a public "
+        "register or a named group of operators; no rule reads the domain name, so rule "
+        "order moves no count. The list itself stays out of the repository.",
+        "",
+        "| Frame | Sectors citing it |",
+        "|---|---|",
+    ]
+    # Frames follow the sector table below: a reader finds a sector's frame
+    # where the sector stands, not under an identifier the report never shows.
+    counts = manifest["sector_counts"]
+    order = sorted(counts, key=lambda s: (-counts[s], s))
+    rank = {s: i for i, s in enumerate(order)}
+
+    def place(sector: str) -> int:
+        return rank.get(sector, len(rank))
+
+    frames = sorted(src.get("frames", {}).values(), key=lambda f: (
+        min((place(s) for s in f.get("sectors") or []), default=len(rank)), f["name"]))
+    for frame in frames:
+        cited = sorted(frame.get("sectors") or [], key=place)
+        lines.append(f"| {frame['name']} | {', '.join(cited)} |")
+    lines += ["", "| Sector | Selected |", "|---|---:|"]
+    undersized = manifest.get("undersized_sectors", [])
+    for sector in order:
+        flag = " (below minimum bucket, suppressed downstream)" if sector in undersized else ""
+        lines.append(f"| {sector}{flag} | {counts[sector]} |")
+    lines += [
+        "",
+        f"Minimum bucket size: {manifest['min_bucket_size']}. "
+        f"Known bias: {manifest.get('known_bias', '')}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def section_selection(manifest: dict | None) -> str:
     if not manifest:
         return (
@@ -124,6 +167,8 @@ def section_selection(manifest: dict | None) -> str:
             "generate one.\n"
         )
     src, cls = manifest["source"], manifest["classification"]
+    if src.get("kind") == "seed":
+        return _section_selection_seed(manifest)
     lines = [
         "## 1. Selection and denominator",
         "",
