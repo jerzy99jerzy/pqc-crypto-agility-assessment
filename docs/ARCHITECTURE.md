@@ -2,7 +2,8 @@
 
 Project codename: ANANKE.
 
-Version 1.5, 2026-12-22: the aggregate counts names by renewal cadence from the
+Version 1.6, 2026-12-23: selection can come from a seed of named entities,
+each sector citing its frame (0.19.0). Version 1.5 (2026-12-22): the aggregate counts names by renewal cadence from the
 issuance history, with a minimum of its own, and `runlog.py` counts crt.sh
 failures from the run logs (0.18.0). Version 1.4 (2026-12-20): the CT source
 keeps issuance history and a collection
@@ -29,7 +30,7 @@ under, which a sequence diagram does not show.
 ```mermaid
 flowchart TD
     subgraph IN["Input: whatever produces certificate bytes"]
-        RANK["Tranco ranking<br/>select_targets.py"] -->|"pinned, hashed"| TGT["targets.yaml<br/>sector -> domains"]
+        RANK["Tranco ranking or seed of named entities<br/>select_targets.py"] -->|"pinned, hashed"| TGT["targets.yaml<br/>sector -> domains"]
         TGT --> CTS["CrtShSource<br/>modality A, read from CT<br/>issuance history, status per host"]
         CTS <-->|"only network peer"| CT[("crt.sh<br/>public CT log")]
         FIX["fixture.py<br/>clean / partial / hostile"] --> DIR["directory of PEM/DER"]
@@ -84,7 +85,7 @@ flowchart TD
 
 | Block | What it is | Read |
 | --- | --- | --- |
-| `select_targets.py` | Ranking to target list, pinned and hashed so a run is reproducible; emits a manifest with counts and hashes, never names | `MECHANISMS.md` §1 |
+| `select_targets.py` | Ranking or seed list to target list, pinned and hashed so a run is reproducible; emits a manifest with counts, hashes and frame names, never domains | `MECHANISMS.md` §1, `METHODOLOGY.md` §2.1 |
 | `CrtShSource` | Third-party estate through public Certificate Transparency. Rate-limited, retried, and the only component that speaks to a third-party service. One query per host keeps the issuance history and the current certificates; a host it fails to read is marked not collected | `MECHANISMS.md` §2, §3 |
 | `LocalPemSource` | The operator's own certificates, offline, no network peer. Host identity from the signed subject, never the filename | `MECHANISMS.md` §2 |
 | `fixture.py` | Three synthetic estates including two adversarial ones, so the offline path runs before a client exists | `THREAT-MODEL.md`, A3 |

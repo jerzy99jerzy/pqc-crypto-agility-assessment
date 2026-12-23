@@ -1,6 +1,9 @@
 # Raw, host-level collection output never enters version control.
 data/raw/
 config/targets.yaml
+# Seed lists name organisations, like the targets file; only the example is committed.
+config/seed*.yaml
+!config/seed.example.yaml
 
 __pycache__/
 *.py[cod]

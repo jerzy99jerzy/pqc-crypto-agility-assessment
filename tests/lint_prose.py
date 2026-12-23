@@ -37,7 +37,9 @@ One file is exempt from the label check while its hash still matches:
 `config/classification.yaml`, whose SHA-256 the committed selection manifest
 records as the ruleset behind the only real run. A comment edit there would
 cut that record off from its input, so the label in its comment waits for the
-next run, which writes a new manifest and ends the exemption.
+commit of the next run's manifest, which ends the exemption. The manifest is
+read as committed at HEAD: a run writes its own into the working tree before
+anything is committed, and that does not end the exemption.
 
 What it does not check: whether a sentence says where its number comes from,
 or whether the number came from a command. Those stay with review.
@@ -134,11 +136,31 @@ def read_texts(paths: list[str], root: Path = ROOT) -> dict[str, str]:
     return texts
 
 
-def hash_pinned_files(root: Path = ROOT) -> set[str]:
-    """Tracked files a committed manifest pins by SHA-256, while the hash holds."""
-    manifest = root / "data" / "aggregates" / "selection_manifest.json"
+def _committed_manifest(root: Path) -> str | None:
+    """The selection manifest as committed at HEAD; None without git or without one."""
     try:
-        classification = json.loads(manifest.read_text(encoding="utf-8"))["classification"]
+        return subprocess.run(
+            ["git", "-C", str(root), "show", "HEAD:./data/aggregates/selection_manifest.json"],
+            capture_output=True, encoding="utf-8", timeout=15, check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+
+
+def hash_pinned_files(root: Path = ROOT) -> set[str]:
+    """Tracked files the committed manifest pins by SHA-256, while the hash holds.
+
+    The pin belongs to the commit, so the manifest is read at HEAD. Read from
+    the working tree, as it was to 0.18.0, it ended when a collection run wrote
+    its own manifest, and the lint failed on a comment the run never touched.
+    A checkout without `.git` reads the working tree.
+    """
+    text = _committed_manifest(root)
+    try:
+        if text is None:
+            text = (root / "data" / "aggregates" / "selection_manifest.json").read_text(
+                encoding="utf-8")
+        classification = json.loads(text)["classification"]
         rel = "config/" + str(classification["rules_file"])
         digest = hashlib.sha256((root / rel).read_bytes()).hexdigest()
     except (OSError, ValueError, KeyError, TypeError):

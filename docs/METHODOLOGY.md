@@ -2,8 +2,9 @@
 
 Project codename: ANANKE. See `README.md` for the naming convention.
 
-Version 15.3, 2026-12-22: section 9.10 records the defect sprint 18 closed.
-Version 15.2 (2026-12-20): section 9.9 records the defect sprint 17 closed.
+Version 15.4, 2026-12-23: section 2.1 describes selection from a seed of named
+entities. Version 15.3 (2026-12-22): section 9.10 records the defect sprint 18
+closed. Version 15.2 (2026-12-20): section 9.9 records the defect sprint 17 closed.
 Version 15.1 (2026-12-20): each claim says in its sentence what it rests on,
 with no bracketed labels. Version 15.0 (2026-11-15) moved the per-sprint ledger
 to `CHANGELOG.md` alone, updated the HAWK citation in 1.1, moved the rejected
@@ -121,6 +122,33 @@ underrepresents API endpoints, B2B services and machine-to-machine
 infrastructure. Long confidentiality horizons concentrate in machine-to-machine
 traffic, so this sampling method undercounts the highest-HNDL population. The
 manifest carries the same note, and the report prints it next to the counts.
+
+### 2.1 Selection from a seed of named entities (0.19.0)
+
+A ranking slice classified by keywords measures whatever the keywords match.
+The run of 2026-12-22 showed the cost: faculty sites, small services, two
+healthcare names, one legal name, and no transport, water or digital
+infrastructure, three sectors the National Cybersecurity System Act names.
+
+`pqc-select --seed` builds the sample from a seed list instead. Each sector
+lists named entities, one main domain each, and cites its frame: a public
+register (the KNF banking sector statistics, the NCCert register of trust
+service providers, the ULC register of civil airports) or a named group of
+operators (the five main electricity distribution operators, the city halls of
+voivodeship capitals). Sector membership comes from the frame, so no rule order
+moves a count. Two contrast groups outside the Act, media and retail, show
+whether regulated sectors renew differently from unregulated ones.
+
+The seed is kept out of the repository and pinned by SHA-256 in the manifest,
+with the counts and frame names and no domain. Every domain is checked against
+the system resolver before a run, and one that does not resolve is removed.
+
+Known bias, inferred from how the seed is made: entities chosen by hand from
+registers lean to the largest and best-known in each sector, the ones most
+likely to run their certificates with care. A sector count describes those
+entities, not the sector's long tail, and one domain per entity misses services
+on other domains. The bias runs opposite to the ranking's: a seed measures the
+leaders, a ranking measures whatever is popular.
 
 ## 3. Passive collection, Modality A
 

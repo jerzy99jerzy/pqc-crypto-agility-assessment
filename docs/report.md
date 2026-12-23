@@ -1,6 +1,6 @@
 # PQC Crypto-Agility Assessment: Report
 
-Generated 2026-12-21 from committed aggregates. Host-level data was not read for this report.
+Generated 2026-12-23 from committed aggregates. Host-level data was not read for this report.
 
 Counts in this report are read from certificates, handshakes, logs or exports. Where a figure is derived, assumed, or supplied by the party the report is for, the sentence that carries it says so, and the underlying record keeps the same distinction in its `provenance` field.
 

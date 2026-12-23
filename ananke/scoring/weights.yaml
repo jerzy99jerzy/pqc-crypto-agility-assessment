@@ -39,9 +39,17 @@ confidentiality_horizon_years:
     insurance: 20
     legal: 20
     energy: 15
+    # Added in 0.19.0 for the sectors of the seed sample, by analogy with the
+    # sectors above: trust services and registries hold keys and records meant to
+    # stay verifiable for years; transport and water hold passenger, customer and
+    # operational records for about a decade; parcel data ages like retail data.
+    digital_infrastructure: 15
+    transport: 10
+    water: 10
     telecom: 10
     education: 7
     retail: 5
+    postal: 5
     media: 3
     marketing: 2
 

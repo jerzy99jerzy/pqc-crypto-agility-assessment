@@ -1,0 +1,32 @@
+# Seed list for pqc-select --seed: named entities per sector, each sector citing
+# the frame its entities were taken from.
+#
+# Copy to config/seed.yaml (git-ignored) and fill in. Like the targets file, the
+# working seed names organisations and stays out of the repository; the
+# selection manifest records its SHA-256, the sector counts and the frame names,
+# never a domain. docs/FIELD-RUN.md says how a seed is built and checked.
+#
+# A frame is a public register or a named group of operators. Write it as a
+# mapping with name and url, or as one string with the URL inside it; the
+# manifest keeps the name and drops the URL.
+
+version: 1
+built: "2026-01-01"
+min_bucket: 5
+
+frames:
+  register-a:
+    name: "Register A of supervised banks, January 2026"
+    url: "https://example.org/register-a.pdf"
+  operators-b: "Largest operators of service B. https://example.net/list-b"
+
+sectors:
+  finance:
+    frames: [register-a]
+    entities:
+      example.com: Example Bank
+      bank.example.org: Second Example Bank
+  telecom:
+    frames: [operators-b]
+    entities:
+      example.net: Example Telecom
