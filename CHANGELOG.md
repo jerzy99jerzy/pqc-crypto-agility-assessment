@@ -3,6 +3,58 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.19.0] - 2026-12-23
+
+A sample can come from a seed list of named entities instead of a ranking read
+by keywords. No committed count changed.
+
+### Added
+- `pqc-select --seed`. A seed lists entities per sector, one main domain each,
+  and every sector cites the frame its entities were taken from: a public
+  register or a named group of operators. Sectors come from the frame, so no
+  rule order moves a count, and the manifest records each sector's range as its
+  count. The seed names organisations and is git-ignored like the targets file;
+  the manifest records its SHA-256, the counts and the frame names, and no
+  domain, entity name or URL. A seed is refused, and nothing is written, when a
+  domain is malformed or listed in two sectors, a sector label is not a plain
+  token, a sector cites no frame or one that is not defined, or the seed's
+  minimum disagrees with `--min-bucket`. `config/seed.example.yaml` shows the
+  format.
+- Horizons for four sectors of the National Cybersecurity System Act the
+  ranking never produced: `digital_infrastructure` 15 years, `transport` and
+  `water` 10, `postal` 5. They are assumptions set by analogy with the sectors
+  already weighted, and `weights.yaml` says so beside them.
+- The report describes a seed selection by its frames and the sectors citing
+  each, in the order of the sector table, with the seed's bias note. `pqc-select --ranges-from` leaves a seed
+  manifest as it is.
+
+### Fixed
+- `tests/lint_prose.py` read the selection manifest from the working tree, so
+  a collection run that wrote its own manifest ended the exemption of
+  `config/classification.yaml` before anything was committed, and the lint
+  failed on that file's comment, a line the run never touched. It reads the
+  manifest committed at HEAD; a checkout without `.git` reads the working tree
+  as before.
+
+### Known limits
+- The first seed is a draft. Several sectors cite a named group of operators
+  rather than a register entry by entity (T7).
+- The commit that replaces the selection manifest ends the exemption above and
+  has to reword the label in `config/classification.yaml` (T35).
+- A seed selection exports to Splunk through the fields named for a ranking:
+  `ranking_file` carries the seed's name. Renaming them waits for the next
+  contract version (T34), so the lab readings of T29 stay valid.
+- A seed leans to the largest and best-known entities of each sector, the
+  opposite of a ranking's lean to popular consumer sites; the manifest and
+  `docs/METHODOLOGY.md` 2.1 say so.
+
+### Verified
+- `make verify` clean: 486 passed, coverage 87.20% (0.18.0: 470 passed,
+  86.79%).
+- All 16 tests in `tests/test_sprint19.py` fail against 0.18.0.
+- `docs/report.md` regenerated from the committed aggregates; only its date
+  changed.
+
 ## [0.18.0] - 2026-12-22
 
 The aggregate counts names by how their certificates are renewed, a run's logs
