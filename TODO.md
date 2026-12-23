@@ -31,14 +31,34 @@ Finished items move to the list at the end with the release they landed in.
   the count.
 
 ### T7 Replace classification heuristics with authoritative registers
-- Status: `ready` (data sourcing)
+- Status: `ready`; the mechanism is in 0.19.0, the first seed is a draft
 - The `contains:` keyword rules in `config/classification.yaml` are crude by
-  admission. For any published figure they should be replaced with registers:
-  KNF for supervised financial entities, health registers for healthcare, the
-  public-entity register for government.
-- Acceptance test: classification driven by an authoritative list per sector,
-  the collision counter reporting zero cross-sector collisions on the real
-  target set, and the bias note in the selection manifest updated accordingly.
+  admission. From 0.19.0 `pqc-select --seed` takes named entities per sector,
+  each sector citing its frame, and refuses a domain listed in two sectors. The
+  first seed names its frames by register where one was at hand (KNF, PIU,
+  NCCert, ULC) and by a named group of operators elsewhere; healthcare, telecom
+  and public administration still lack a register entry by entity.
+- Acceptance test: every sector of the published seed cites a register, each
+  entity traceable to an entry in it, and the bias note in the manifest
+  describing the seed's lean to the largest entities.
+
+### T34 Export the selection method to Splunk
+- Status: `ready` after T29
+- A seed manifest exports through the fields named for a ranking:
+  `ranking_file` carries the seed's file name and `ranking_sha256_prefix` its
+  hash. The values are right and the names are not, and renaming them changes
+  the contract `ananke-splunk/1`, which T29 reads first.
+- Acceptance test: `selection_method` and neutral field names in the next
+  contract version, with the pinned field set and `docs/SPLUNK.md` updated
+  together.
+
+### T35 Reword the label in the classification rules with the next manifest
+- Status: `ready` with the commit of the first seed run's manifest
+- `config/classification.yaml` keeps one bracketed label in a comment because
+  the committed manifest pins the file by SHA-256. The commit that replaces
+  that manifest ends the exemption, and the lint then fails on the label.
+- Acceptance test: that commit rewords the comment, and
+  `test_the_committed_ruleset_still_matches_the_manifest_hash` goes with it.
 
 ## Blocked on external resources
 
