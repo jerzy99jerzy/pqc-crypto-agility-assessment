@@ -79,7 +79,8 @@ and never folded into it.
 
 `ananke/scoring/cadence.py` computes the metric from a host's issuance history.
 A host is one name, because the collector asks crt.sh about the name itself,
-not about its subdomains.
+not about its subdomains. From 0.20.0 that name is `www.<name>` when the name
+in the target list has no current certificate and the www name has one.
 
 ### Coverage, from 0.20.0
 

@@ -2,9 +2,10 @@
 
 Project codename: ANANKE. See `README.md` for the naming convention.
 
-Version 15.5, 2026-12-27: section 9.11 records the defect sprint 20 closed.
-Version 15.4 (2026-12-23): section 2.1 describes selection from a seed of named
-entities. Version 15.3 (2026-12-22): section 9.10 records the defect sprint 18
+Version 15.5, 2026-12-27: section 3 says when the collector reads a host on its
+www name, and section 9.11 records the defect sprint 20 closed. Version 15.4
+(2026-12-23): section 2.1 describes selection from a seed of named entities.
+Version 15.3 (2026-12-22): section 9.10 records the defect sprint 18
 closed. Version 15.2 (2026-12-20): section 9.9 records the defect sprint 17 closed.
 Version 15.1 (2026-12-20): each claim says in its sentence what it rests on,
 with no bracketed labels. Version 15.0 (2026-11-15) moved the per-sprint ledger
@@ -165,6 +166,19 @@ implies.
 Per host, the collector keeps the most recently logged leaves, deduplicated by
 serial. Parsing every historical entry would load the upstream API and add
 nothing about current posture.
+
+A host is the name the target list gives, and a target list names an
+organisation by its domain. Many organisations serve their site on the www name
+alone, so the bare name's last certificate can be years old. From 0.20.0, when
+crt.sh holds no current certificate for the name and the name does not begin
+with `www.`, the collector asks for `www.<name>` as well. If that name has a
+current certificate, the record reads it and its issuance history and says in
+`identity` which name it read; otherwise the record keeps the name's own
+history and counts as a host without a certificate. A failed second query
+leaves the host not collected. In the seed run of 2026-12-24, 77 of the 259
+hosts collected had no current certificate on the name listed. A count of the
+store on 2026-12-27 found that for 38 of them the last certificate naming it had
+expired more than a year earlier, or none had ever been logged.
 
 Operational properties, because the shape of the store determines whether a
 rerun is cheap:

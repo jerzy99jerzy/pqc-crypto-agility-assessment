@@ -38,7 +38,10 @@ parses only the current certificates, two per host. The cadence metric in
 that uses `--no-history` keeps the old scope and has to say so here before it
 starts. A history query for a busy name returns the largest answer the client
 asks for, and `--timeout` (default 45 seconds) sets how long it waits; from
-0.18.0 a connection that breaks while the answer is read is retried.
+0.18.0 a connection that breaks while the answer is read is retried. From
+0.20.0 a name with no current certificate costs a second query, for
+`www.<name>`, unless the run uses `--no-www-fallback`, which it has to say here
+before it starts.
 
 **Suppression threshold.** Set it once, at selection. `pqc-select
 --min-bucket` writes it into the manifest, and aggregation and scoring read it

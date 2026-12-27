@@ -128,6 +128,14 @@ class CrtShSource:
     metadata, for the cadence metric in `docs/ROTATION-CADENCE.md`. With
     `history` off, the query excludes expired entries on the server, as before
     0.17.0, and the record carries no history.
+
+    With `www_fallback` on (the default from 0.20.0), a name with no current
+    certificate that does not begin with `www.` is asked for again as
+    `www.<name>`. A target list names an organisation by its domain, and many serve their site
+    on the www name alone, so the bare name's last certificate can be years
+    old. When the www name has current certificates, the record describes them
+    and their history, and `identity` says which name it read. Every name asked
+    is in `names_queried`.
     """
 
     name = "crt.sh"
@@ -144,6 +152,7 @@ class CrtShSource:
         milestone=None,
         history: bool = True,
         history_limit: int = 500,
+        www_fallback: bool = True,
     ) -> None:
         self.targets = targets
         self.client = client
@@ -153,6 +162,7 @@ class CrtShSource:
         self.milestone = milestone or load_milestone()
         self.history = history
         self.history_limit = history_limit
+        self.www_fallback = www_fallback
 
     def iter_records(self) -> Iterator[dict]:
         total = sum(len(v) for v in self.targets.values())
@@ -175,6 +185,8 @@ class CrtShSource:
             "provenance": self.provenance,
             "modality": self.modality,
             "collection_status": NOT_COLLECTED,
+            "identity": host,
+            "names_queried": [host],
             "certificates": [],
             "errors": [],
         }
@@ -183,19 +195,34 @@ class CrtShSource:
         except Exception as exc:
             record["errors"].append(f"search: {exc}")
             return record
+        current = current_entries(entries) if self.history else entries
+
+        if not current and self.www_fallback and not host.startswith("www."):
+            alias = f"www.{host}"
+            record["names_queried"].append(alias)
+            try:
+                alias_entries = self.client.search(alias, exclude_expired=not self.history)
+            except Exception as exc:
+                # The run cannot tell whether the site has a certificate, so the
+                # host is not collected and the next pass asks again.
+                record["errors"].append(f"search: www: {exc}")
+                return record
+            alias_current = current_entries(alias_entries) if self.history else alias_entries
+            if alias_current:
+                record["identity"] = alias
+                entries, current = alias_entries, alias_current
 
         if self.history:
             rows, truncated = issuance_history(entries, limit=self.history_limit)
             record["issuance_history"] = rows
             record["issuance_history_truncated"] = truncated
-            entries = current_entries(entries)
 
-        if not entries:
+        if not current:
             # crt.sh answered and holds no current certificate for the name.
             record["collection_status"] = COLLECTED
             return record
 
-        for entry in select_current_leaves(entries, limit=self.leaves):
+        for entry in select_current_leaves(current, limit=self.leaves):
             cid = entry.get("id")
             if cid is None:
                 record["errors"].append("entry without a crt.sh id")

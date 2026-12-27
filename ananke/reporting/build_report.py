@@ -311,6 +311,17 @@ def section_measured(sectors: dict | None) -> str:
         "An aggregate written before 0.17.0 kept the two in one number, and the "
         "columns read \"not recorded\".",
     ]
+    on_www = {s: a["hosts_measured_on_www"] for s, a in sorted(sectors["sectors"].items())
+              if isinstance(a.get("hosts_measured_on_www"), int) and a["hosts_measured_on_www"]}
+    if on_www:
+        listed = ", ".join(f"{s} {n}" for s, n in on_www.items())
+        lines += [
+            "",
+            f"{sum(on_www.values())} hosts with a certificate were read on the www name, "
+            f"because the name in the target list had no current certificate: {listed}. From "
+            "0.20.0 the collector asks for www.<name> whenever the name has no current "
+            "certificate, unless it runs with `--no-www-fallback`.",
+        ]
     lines += [
         "",
         threshold_sentence(policy),
