@@ -2,7 +2,8 @@
 
 Project codename: ANANKE.
 
-Version 1.7, 2026-12-27: cadence is read from coverage (0.20.0).
+Version 1.7, 2026-12-27: cadence is read from coverage, and the CT source asks
+for the www name when the name itself has no current certificate (0.20.0).
 Version 1.6 (2026-12-23): selection can come from a seed of named entities,
 each sector citing its frame (0.19.0). Version 1.5 (2026-12-22): the aggregate counts names by renewal cadence from the
 issuance history, with a minimum of its own, and `runlog.py` counts crt.sh
@@ -87,7 +88,7 @@ flowchart TD
 | Block | What it is | Read |
 | --- | --- | --- |
 | `select_targets.py` | Ranking or seed list to target list, pinned and hashed so a run is reproducible; emits a manifest with counts, hashes and frame names, never domains | `MECHANISMS.md` §1, `METHODOLOGY.md` §2.1 |
-| `CrtShSource` | Third-party estate through public Certificate Transparency. Rate-limited, retried, and the only component that speaks to a third-party service. One query per host keeps the issuance history and the current certificates; a host it fails to read is marked not collected | `MECHANISMS.md` §2, §3 |
+| `CrtShSource` | Third-party estate through public Certificate Transparency. Rate-limited, retried, and the only component that speaks to a third-party service. One query per host keeps the issuance history and the current certificates, and a second asks for `www.<name>` when the name has no current certificate; a host it fails to read is marked not collected | `MECHANISMS.md` §2, §3 |
 | `LocalPemSource` | The operator's own certificates, offline, no network peer. Host identity from the signed subject, never the filename | `MECHANISMS.md` §2 |
 | `fixture.py` | Three synthetic estates including two adversarial ones, so the offline path runs before a client exists | `THREAT-MODEL.md`, A3 |
 | `certparse.parse_certificate` | PEM or DER to a flat record. Never raises; an unrecognised algorithm resolves to `None`, never `False` | `MECHANISMS.md` §3 |

@@ -1,4 +1,6 @@
-"""Sprint 20: cadence read from coverage.
+"""Sprint 20: cadence read from coverage, and a site read on its www name.
+
+Two measurement faults the seed run of 2026-12-24 showed.
 
 Cadence counted the interval between successive issuances for a name. A name
 often carries several certificates at once, for different servers, from a CDN
@@ -10,6 +12,12 @@ certificate naming the name valid, and how close to that did each renewal
 come. A certificate that ends inside the coverage already given is parallel and
 changes nothing.
 
+A target list names an organisation by its domain, and many serve their site
+on the www name alone. Of the 77 collected hosts with no current certificate,
+38 had seen none on the bare name for more than a year, or ever. When the name
+has no current certificate, the collector now asks for www.<name> and, if that
+has one, reads it and says so in the record.
+
 New names are read inside each test, so that against 0.19.0 every test fails on
 its own.
 """
@@ -20,7 +28,9 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from ananke.collectors import passive_cert, store
+import pytest
+
+from ananke.collectors import passive_cert, runlog, sources, store
 from ananke.reporting import build_report, html_report
 from ananke.scoring import cadence
 
@@ -175,3 +185,143 @@ def test_a_block_from_the_interval_method_is_not_printed_as_cadence():
     assert "| media |" not in text and "3.1" not in text
     page = html_report.render_html(payload, None)
     assert "before 0.20.0" in page and "3.1" not in page
+
+
+# --- the www name --------------------------------------------------------------------
+
+NOW = dt.datetime.now(dt.UTC)
+HOST = "h.example.test"
+
+
+def _entry(cid: int, serial: str, born: float, dies: float) -> dict:
+    """A crt.sh metadata row; days relative to now."""
+    return {"id": cid, "serial_number": serial,
+            "not_before": (NOW + dt.timedelta(days=born)).strftime(FMT),
+            "not_after": (NOW + dt.timedelta(days=dies)).strftime(FMT),
+            "entry_timestamp": (NOW + dt.timedelta(days=born)).strftime(FMT),
+            "issuer_ca_id": 7}
+
+
+def _pem() -> bytes:
+    from cryptography import x509  # noqa: PLC0415
+    from cryptography.hazmat.primitives import hashes, serialization  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import ec  # noqa: PLC0415
+    from cryptography.x509.oid import NameOID  # noqa: PLC0415
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "www." + HOST)])
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(NOW - dt.timedelta(days=1))
+            .not_valid_after(NOW + dt.timedelta(days=89))
+            .sign(key, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+class _Crt:
+    """crt.sh by name: a list of entries, or an exception to raise."""
+
+    def __init__(self, answers: dict):
+        self.answers = answers
+        self.searched: list[str] = []
+        self.fetched: list[int] = []
+
+    def search(self, domain, exclude_expired=True):
+        self.searched.append(domain)
+        answer = self.answers.get(domain, [])
+        if isinstance(answer, Exception):
+            raise answer
+        if exclude_expired:
+            return [e for e in answer if e["not_after"] > NOW.strftime(FMT)]
+        return list(answer)
+
+    def fetch_certificate(self, crtsh_id):
+        self.fetched.append(crtsh_id)
+        return _pem()
+
+
+EXPIRED = [_entry(1, "old1", -900, -500), _entry(2, "old2", -500, -100)]
+CURRENT_WWW = [_entry(3, "w1", -100, -10), _entry(4, "w2", -40, 50)]
+
+
+def _collect(client, host=HOST, **kwargs) -> dict:
+    return sources.CrtShSource({}, client, **kwargs)._collect_host(host, "finance")
+
+
+def test_a_name_without_a_current_certificate_is_read_on_its_www_name():
+    client = _Crt({HOST: EXPIRED, "www." + HOST: CURRENT_WWW})
+    rec = _collect(client)
+    assert client.searched == [HOST, "www." + HOST]
+    assert rec["identity"] == "www." + HOST
+    assert rec["names_queried"] == [HOST, "www." + HOST]
+    assert rec["collection_status"] == store.COLLECTED
+    assert client.fetched == [4]
+    # The history is the www name's, the one whose cadence the run measures.
+    assert [r["serial_number"] for r in rec["issuance_history"]] == ["w1", "w2"]
+
+
+def test_a_failed_www_query_leaves_the_host_not_collected_and_counts_as_a_search():
+    failure = OSError("crt.sh unreachable after 4 attempts: HTTP Error 502: Bad Gateway")
+    rec = _collect(_Crt({HOST: EXPIRED, "www." + HOST: failure}))
+    assert rec["collection_status"] == store.NOT_COLLECTED
+    assert rec["errors"] == [f"search: www: {failure}"]
+    counted = runlog.final_failures([rec])
+    assert counted["by_request"] == {"search": {"http_502": 1}}
+    assert counted["requests_that_exhausted_retries"] == 1
+
+
+def test_a_name_with_neither_certificate_keeps_its_own_history():
+    client = _Crt({HOST: EXPIRED, "www." + HOST: [_entry(9, "w0", -300, -200)]})
+    rec = _collect(client)
+    assert rec["identity"] == HOST
+    assert rec["names_queried"] == [HOST, "www." + HOST]
+    assert rec["certificates"] == [] and rec["collection_status"] == store.COLLECTED
+    assert [r["serial_number"] for r in rec["issuance_history"]] == ["old1", "old2"]
+
+
+@pytest.mark.parametrize(("host", "answers", "kwargs"), [
+    (HOST, {HOST: CURRENT_WWW}, {}),                                   # has its own
+    ("www." + HOST, {"www." + HOST: EXPIRED}, {}),                     # already www
+    (HOST, {HOST: EXPIRED, "www." + HOST: CURRENT_WWW}, {"www_fallback": False}),
+])
+def test_the_www_name_is_asked_only_when_it_can_change_the_answer(host, answers, kwargs):
+    client = _Crt(answers)
+    rec = _collect(client, host=host, **kwargs)
+    assert client.searched == [host]
+    assert rec["identity"] == host and rec["names_queried"] == [host]
+
+
+def test_the_flag_turns_the_www_query_off(tmp_path, monkeypatch):
+    targets = tmp_path / "targets.yaml"
+    targets.write_text("sectors:\n  finance: [h.example.test]\n", encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(passive_cert, "collect", lambda source, ttl, force: seen.append(source))
+    monkeypatch.setattr(passive_cert, "aggregate", lambda *a, **k: tmp_path / "out.json")
+    assert passive_cert.main(["--targets", str(targets)]) == 0
+    assert passive_cert.main(["--targets", str(targets), "--no-www-fallback"]) == 0
+    assert [s.www_fallback for s in seen] == [True, False]
+
+
+def _cert_record(host: str, identity: str | None) -> dict:
+    from ananke.collectors.certparse import parse_certificate  # noqa: PLC0415
+    rec = {"host": host, "sector": "education", "modality": "passive",
+           "collected_at": AS_OF.isoformat(), "collection_status": store.COLLECTED,
+           "certificates": [parse_certificate(_pem()).to_dict()], "errors": []}
+    if identity is not None:
+        rec["identity"] = identity
+    return rec
+
+
+def test_the_aggregate_and_both_reports_count_hosts_read_on_www(tmp_path, monkeypatch):
+    records = ([_cert_record(f"u{i}.example.test", f"www.u{i}.example.test") for i in range(2)]
+               + [_cert_record(f"v{i}.example.test", f"v{i}.example.test") for i in range(2)]
+               + [_cert_record("p0.example.test", None)])           # written before 0.20.0
+    payload = _aggregate(tmp_path, monkeypatch, records)
+    education = payload["sectors"]["education"]
+    assert education["hosts_with_certificate"] == 5
+    assert education["hosts_measured_on_www"] == 2
+    assert "example.test" not in json.dumps(payload)
+    text = build_report.section_measured(payload)
+    assert "2 hosts with a certificate were read on the www name" in text
+    assert "education 2" in text
+    page = html_report.render_html(payload, None)
+    assert "2 of those with a certificate were read on the www name" in page

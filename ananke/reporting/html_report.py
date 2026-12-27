@@ -66,10 +66,14 @@ def _hosts_sentence(agg: dict) -> str:
     missing = agg.get("hosts_not_collected")
     if not isinstance(without, int) or not isinstance(missing, int):
         return ""
+    on_www = agg.get("hosts_measured_on_www")
+    www = (f" {esc(on_www)} of those with a certificate were read on the www name, "
+           "because the name itself had no current certificate."
+           if isinstance(on_www, int) and on_www > 0 else "")
     return (f"<p>{esc(agg.get('hosts_observed', 0))} hosts observed: "
             f"{esc(agg.get('hosts_with_certificate', 0))} with a readable certificate, "
             f"{esc(without)} without a current certificate, {esc(missing)} not "
-            "collected. The split below counts the first group only.</p>")
+            f"collected.{www} The split below counts the first group only.</p>")
 
 
 _CADENCE_HEADS = {"ahead": "Ahead", "last_minute": "Last minute", "lapsed": "Lapsed",

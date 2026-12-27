@@ -520,7 +520,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint17.py      #   hosts not collected, issuance history
 │   ├── test_sprint18.py      #   cadence across the 2026 cut, failure classes, rule order
 │   ├── test_sprint19.py      #   selection from a seed of named entities
-│   ├── test_sprint20.py      #   cadence from coverage
+│   ├── test_sprint20.py      #   cadence from coverage, a site read on its www name
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
@@ -656,7 +656,13 @@ skipped, and a host the last run did not collect is asked for again.
 Each record says whether the host was collected. A host is not collected when
 crt.sh did not answer with a list of log entries, or named current
 certificates and none of them could be fetched and read; a host for which
-crt.sh holds no current certificate is collected, without a certificate. The
+crt.sh holds no current certificate is collected, without a certificate.
+From 0.20.0 a name with no current certificate is asked for again as
+`www.<name>`, because many organisations serve their site on the www name
+alone; when that name has a current certificate, the record reads it and its
+history, and `identity` says which name it read. A failed www query leaves the
+host not collected, so the next pass asks again. `--no-www-fallback` turns
+the second query off. The
 run ends with a log line counting the hosts not collected. The same query
 returns expired entries too, and the record keeps every issuance as dates and a
 serial number, at most the 500 most recent (`--history-limit`), for the cadence

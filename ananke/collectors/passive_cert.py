@@ -213,7 +213,8 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
     (the source did not answer, or nothing it named could be read). Only the
     first carries labels and counts toward the minimum. Until 0.17.0 the last
     two were one number, and a failed query read as a host without a
-    certificate (T20).
+    certificate (T20). `hosts_measured_on_www` counts the hosts with a
+    certificate whose record read the www name (0.20.0).
     """
     milestone = milestone or load_milestone()
     store = HostStore(RAW_DIR)
@@ -227,6 +228,9 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
             "hosts_with_certificate": 0,
             "hosts_without_certificate": 0,
             "hosts_not_collected": 0,
+            # From 0.20.0: hosts read on www.<name> because the name itself had
+            # no current certificate. Counted among the hosts with one.
+            "hosts_measured_on_www": 0,
             "key_algorithms": Counter(),
             "signature_algorithms": Counter(),
             "quantum_vulnerable_key": Counter(),
@@ -261,6 +265,8 @@ def aggregate(min_bucket: int | None = None, milestone: dt.date | None = None,
             agg["hosts_without_certificate"] += 1
             continue
         agg["hosts_with_certificate"] += 1
+        if rec.get("identity", rec.get("host")) != rec.get("host"):
+            agg["hosts_measured_on_www"] += 1
         cert = certs[0]  # most recently logged leaf represents current posture
         agg["key_algorithms"][_key_bucket(cert)] += 1
         agg["signature_algorithms"][str(cert.get("signature_algorithm"))] += 1
@@ -401,6 +407,7 @@ def _build_source(args) -> CertificateSource | None:
         leaves=args.leaves,
         history=not args.no_history,
         history_limit=args.history_limit,
+        www_fallback=not getattr(args, "no_www_fallback", False),
     )
 
 
@@ -431,6 +438,9 @@ def main(argv: list[str] | None = None) -> int:
                         "and the cadence metric gets nothing to read")
     p.add_argument("--history-limit", type=_positive_int, default=500,
                    help="most recent issuances kept per host (default 500)")
+    p.add_argument("--no-www-fallback", action="store_true",
+                   help="do not ask for www.<name> when the name has no current "
+                        "certificate (asked by default from 0.20.0)")
     p.add_argument("--min-bucket", type=int, default=None,
                    help="minimum hosts with a certificate per emitted sector; default: "
                         "the value the selection manifest recorded, else 5")
