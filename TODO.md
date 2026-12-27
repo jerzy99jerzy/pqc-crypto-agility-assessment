@@ -121,9 +121,9 @@ Finished items move to the list at the end with the release they landed in.
 
 ### T33 Calibrate the cadence thresholds
 - Status: `blocked-external` (needs an estate whose automation is known)
-- The class boundaries in `ananke/scoring/cadence.py` (half the ceiling, a
-  dispersion of 0.25, a lapse of one day, a window of 730 days) are this
-  project's judgement. Nothing has tested them on names whose renewal process
+- The class boundaries in `ananke/scoring/cadence.py` (a renewal is late with
+  under 7 days of headroom and under a quarter of the lifetime it took over, a
+  lapse of one day, a window of 730 days) are this project's judgement. Nothing has tested them on names whose renewal process
   is known.
 - Acceptance test: a reference set of names with a documented renewal process,
   automated and manual, classified by the tool, the confusion counted, and the
@@ -269,6 +269,13 @@ Finished items move to the list at the end with the release they landed in.
 
 ## Done
 
+- Cadence read from coverage: a renewal is a certificate that runs past every
+  earlier one, the headroom it left and the gaps in coverage decide the class,
+  and a certificate that ends inside coverage counts as parallel; the reports
+  do not print cadence from the interval method (0.20.0)
+- The www name: a name with no current certificate is asked for again as
+  `www.<name>`, the record says which name it read, and the aggregate counts
+  the hosts read that way (0.20.0)
 - Cadence: each name with an issuance history is classed by how its
   certificates were renewed over 730 days, with intervals measured against the
   validity ceiling in force at each issuance, and each sector publishes the
