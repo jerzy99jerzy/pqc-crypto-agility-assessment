@@ -4,42 +4,51 @@
 says more about its readiness for a change of algorithm than the algorithms it
 uses today. Since 0.17.0 the collector keeps each host's issuance history as
 metadata: dates, serial and issuing CA, one row per serial. This module turns a
-history into one cadence class per name and the sector counts the aggregate
-publishes.
+history into one class per name and the sector counts the aggregate publishes.
 
-Three measures, each chosen so that a rule change does not read as a change in
-the estate:
+Until 0.20.0 the module measured the interval between successive issuances.
+A name often carries several certificates at once, issued for different
+servers, by a CDN or by a hosting provider, and their issuances interleave, so
+the intervals came out at days and the classes read the mix as irregular
+renewal. Since 0.20.0 the module reads coverage instead: the days on which at
+least one certificate naming the name was valid.
 
-- The interval between successive renewals, divided by the validity ceiling in
-  force when the earlier certificate was issued. The CA/Browser Forum lowers the
-  ceiling on a published schedule (SC-081v3), so a band in absolute days would
-  show every estate improving in March 2026 without anyone changing anything.
-- The dispersion of the renewal fraction: the interval divided by the lifetime
-  of the certificate it replaced. An automated client that renews a 90-day
-  certificate after 60 days keeps a fraction near 0.67 when the ceiling falls
-  from 398 to 200 days, and so does a person who renews a yearly certificate a
-  month before it expires. The ratio to the ceiling would double for the first
-  at the step and read a rule change as irregularity.
-- Lapses: stretches of at least a day inside the window when no certificate for
-  the name was valid. A lapse is the one trace in the log that a change failed
-  to happen in time.
+- Coverage. The union of the validity periods of every certificate naming the
+  name. Certificates that start within a day of each other are one issuance,
+  so an RSA and an ECDSA certificate issued together renew the name once.
+- Renewal. An issuance that ends after the coverage built so far. One that
+  ends inside it changes nothing and is counted as parallel.
+- Headroom. For each renewal, the days the coverage still had to run when the
+  new certificate started. A renewal after a gap has negative headroom, the
+  length of the gap.
+- Lapse. A gap of at least a day in the coverage, including one still open
+  when the record was collected.
+
+A renewal is late when it starts with less than a week of coverage left and
+less than a quarter of the lifetime of the certificate it takes over from. The
+week is what matters for certificates of a month or more; the quarter keeps a
+six-day certificate renewed at half its life from reading as late. Neither
+moves with the validity ceiling, so the cuts of the CA/Browser Forum change how
+often an estate renews and not its class.
 
 The classes, decided in this order:
 
 - `no_reissuance`: no renewal inside the window. A stagnant estate, a name
   first certified recently and a name that left public CAs look the same, so
   they share one class and none of them is counted as manual.
-- `lapsed`: renewed at least once, with a lapse inside the window, including
-  one still open when the record was collected.
-- `irregular`: at least two renewals, and the renewal fraction varies more than
-  the dispersion limit allows.
-- `short`: the median interval is at most half the ceiling.
-- `near_ceiling`: the rest, names renewed regularly close to the ceiling.
+- `lapsed`: renewed at least once inside the window, with a lapse inside it,
+  including one still open when the record was collected.
+- `last_minute`: no lapse, and at least one late renewal.
+- `ahead`: the rest, names whose every renewal in the window left a margin.
 
-What a class cannot say is in `docs/ROTATION-CADENCE.md`: CT records issuance,
-not deployment, and a provider that renews for its customers shows its own
-automation. The thresholds are this project's judgement until they are
-calibrated against an estate whose automation is known.
+Coverage counts a name as covered while any certificate naming it is valid,
+so a lapse in one of several parallel streams does not show, and headroom is
+measured against the longest-running certificate. The lapses are therefore a
+lower bound and the headroom an upper bound. What a class cannot say is in
+`docs/ROTATION-CADENCE.md`: CT records issuance, not deployment, and a provider
+that renews for its customers shows its own automation. The thresholds are this
+project's judgement until they are calibrated against an estate whose
+automation is known (T33).
 """
 
 from __future__ import annotations
@@ -51,8 +60,8 @@ from dataclasses import dataclass, field
 
 # Maximum validity of a publicly trusted TLS certificate by issuance date:
 # CA/Browser Forum Ballot 193 from 2018-03-01, SC-31 from 2020-09-01, and the
-# SC-081v3 schedule from 2026-03-15. An issuance before the first date has no
-# ceiling here, and an interval that starts there is left out.
+# SC-081v3 schedule from 2026-03-15. Since 0.20.0 no class depends on it: the
+# schedule dates the last cut before collection, for the lapses counted since.
 CEILINGS: tuple[tuple[dt.date, int], ...] = (
     (dt.date(2018, 3, 1), 825),
     (dt.date(2020, 9, 1), 398),
@@ -61,7 +70,7 @@ CEILINGS: tuple[tuple[dt.date, int], ...] = (
     (dt.date(2029, 3, 15), 47),
 )
 
-CLASSES = ("short", "near_ceiling", "irregular", "lapsed", "no_reissuance")
+CLASSES = ("ahead", "last_minute", "lapsed", "no_reissuance")
 
 
 @dataclass(frozen=True)
@@ -71,16 +80,17 @@ class CadenceRules:
     window_days: int = 730
     merge_days: float = 1.0
     lapse_min_days: float = 1.0
-    short_max_ratio: float = 0.5
-    dispersion_max: float = 0.25
+    late_max_days: float = 7.0
+    late_max_share: float = 0.25
 
     def as_dict(self) -> dict:
         return {
+            "method": "coverage",
             "window_days": self.window_days,
             "merge_days": self.merge_days,
             "lapse_min_days": self.lapse_min_days,
-            "short_max_ratio": self.short_max_ratio,
-            "dispersion_max": self.dispersion_max,
+            "late_max_days": self.late_max_days,
+            "late_max_share": self.late_max_share,
             "ceilings": {d.isoformat(): days for d, days in CEILINGS},
             "classes": list(CLASSES),
         }
@@ -122,12 +132,15 @@ def parse_when(value: object) -> dt.datetime | None:
 
 
 @dataclass
-class _Event:
-    """One renewal: the issuances that started within `merge_days` of each other."""
+class _Issuance:
+    """The certificates that started within `merge_days` of each other."""
 
     start: dt.datetime
     end: dt.datetime
-    lifetime_days: float
+
+    @property
+    def lifetime_days(self) -> float:
+        return _days(self.end - self.start)
 
 
 @dataclass
@@ -135,27 +148,24 @@ class NameCadence:
     """What one name's history says, before anything is aggregated."""
 
     cadence_class: str
-    intervals_days: list[float] = field(default_factory=list)
-    ratios: list[float] = field(default_factory=list)
-    fractions: list[float] = field(default_factory=list)
+    headroom_days: list[float] = field(default_factory=list)
+    late_renewals: int = 0
     lapse_days: list[float] = field(default_factory=list)
+    parallel: int = 0
     lapsed_since_step: bool = False
     history_cut_inside_window: bool = False
 
     @property
-    def dispersion(self) -> float | None:
-        """Coefficient of variation of the renewal fraction, two renewals or more."""
-        if len(self.fractions) < 2:
-            return None
-        mean = statistics.fmean(self.fractions)
-        return statistics.pstdev(self.fractions) / mean if mean > 0 else None
+    def least_headroom(self) -> float | None:
+        """The closest a renewal in the window let the name come to expiry."""
+        return min(self.headroom_days) if self.headroom_days else None
 
 
 def _days(delta: dt.timedelta) -> float:
     return delta.total_seconds() / 86400
 
 
-def _events(rows: list[dict], rules: CadenceRules, as_of: dt.datetime) -> list[_Event]:
+def _issuances(rows: list[dict], rules: CadenceRules, as_of: dt.datetime) -> list[_Issuance]:
     spans = []
     for row in rows:
         born, dies = parse_when(row.get("not_before")), parse_when(row.get("not_after"))
@@ -163,15 +173,13 @@ def _events(rows: list[dict], rules: CadenceRules, as_of: dt.datetime) -> list[_
             continue
         spans.append((born, dies))
     spans.sort()
-    events: list[_Event] = []
+    issuances: list[_Issuance] = []
     for born, dies in spans:
-        if events and _days(born - events[-1].start) <= rules.merge_days:
-            last = events[-1]
-            last.end = max(last.end, dies)
-            last.lifetime_days = max(last.lifetime_days, _days(dies - born))
+        if issuances and _days(born - issuances[-1].start) <= rules.merge_days:
+            issuances[-1].end = max(issuances[-1].end, dies)
             continue
-        events.append(_Event(born, dies, _days(dies - born)))
-    return events
+        issuances.append(_Issuance(born, dies))
+    return issuances
 
 
 def name_cadence(rows: list[dict], as_of: dt.datetime,
@@ -182,32 +190,33 @@ def name_cadence(rows: list[dict], as_of: dt.datetime,
     name as one without history rather than as one that never renews.
     """
     rules = rules or CadenceRules()
-    events = _events(rows, rules, as_of)
-    if not events:
+    issuances = _issuances(rows, rules, as_of)
+    if not issuances:
         return None
     window_start = as_of - dt.timedelta(days=rules.window_days)
     result = NameCadence(cadence_class="no_reissuance")
-    result.history_cut_inside_window = truncated and events[0].start > window_start
+    result.history_cut_inside_window = truncated and issuances[0].start > window_start
+
+    covering = issuances[0]
+    lapses: list[tuple[dt.datetime, dt.datetime]] = []
+    for issue in issuances[1:]:
+        inside = issue.start >= window_start
+        if issue.end <= covering.end:
+            result.parallel += inside
+            continue
+        headroom = _days(covering.end - issue.start)
+        if -headroom >= rules.lapse_min_days:
+            lapses.append((covering.end, issue.start))
+        if inside:
+            result.headroom_days.append(headroom)
+            if (headroom < rules.late_max_days
+                    and headroom < rules.late_max_share * covering.lifetime_days):
+                result.late_renewals += 1
+        covering = issue
+    if _days(as_of - covering.end) >= rules.lapse_min_days:
+        lapses.append((covering.end, as_of))
 
     step = last_step_before(as_of.date())
-    covered_until = events[0].end
-    lapses: list[tuple[dt.datetime, dt.datetime]] = []
-    for previous, current in zip(events, events[1:], strict=False):
-        if _days(current.start - covered_until) >= rules.lapse_min_days:
-            lapses.append((covered_until, current.start))
-        covered_until = max(covered_until, current.end)
-        if current.start < window_start:
-            continue
-        ceiling = ceiling_on(previous.start.date())
-        if ceiling is None:
-            continue
-        interval = _days(current.start - previous.start)
-        result.intervals_days.append(interval)
-        result.ratios.append(interval / ceiling)
-        if previous.lifetime_days > 0:
-            result.fractions.append(interval / previous.lifetime_days)
-    if _days(as_of - covered_until) >= rules.lapse_min_days:
-        lapses.append((covered_until, as_of))
     since_step = False
     for began, ended in lapses:
         if ended <= window_start:
@@ -215,16 +224,14 @@ def name_cadence(rows: list[dict], as_of: dt.datetime,
         result.lapse_days.append(_days(ended - max(began, window_start)))
         since_step = since_step or (step is not None and began.date() >= step)
 
-    if not result.intervals_days:
+    if not result.headroom_days:
         result.cadence_class = "no_reissuance"
     elif result.lapse_days:
         result.cadence_class = "lapsed"
-    elif (result.dispersion or 0.0) > rules.dispersion_max:
-        result.cadence_class = "irregular"
-    elif statistics.median(result.ratios) <= rules.short_max_ratio:
-        result.cadence_class = "short"
+    elif result.late_renewals:
+        result.cadence_class = "last_minute"
     else:
-        result.cadence_class = "near_ceiling"
+        result.cadence_class = "ahead"
     # Counted for renewed names only: a name that was never renewed and whose
     # one certificate ran out is as likely retired as failed.
     result.lapsed_since_step = result.cadence_class == "lapsed" and since_step
@@ -242,11 +249,9 @@ class SectorCadence:
     names_in_scope: int = 0
     names_without_history: int = 0
     classes: Counter = field(default_factory=Counter)
-    name_interval_days: list[float] = field(default_factory=list)
-    name_ratios: list[float] = field(default_factory=list)
-    name_fractions: list[float] = field(default_factory=list)
-    name_dispersions: list[float] = field(default_factory=list)
+    least_headroom: list[float] = field(default_factory=list)
     names_lapsed_since_step: int = 0
+    names_with_parallel_certificates: int = 0
     names_history_cut_inside_window: int = 0
 
     def add(self, cadence: NameCadence | None) -> None:
@@ -255,14 +260,10 @@ class SectorCadence:
             return
         self.names_in_scope += 1
         self.classes[cadence.cadence_class] += 1
-        if cadence.intervals_days:
-            self.name_interval_days.append(statistics.median(cadence.intervals_days))
-            self.name_ratios.append(statistics.median(cadence.ratios))
-        if cadence.fractions:
-            self.name_fractions.append(statistics.median(cadence.fractions))
-        if cadence.dispersion is not None:
-            self.name_dispersions.append(cadence.dispersion)
+        if cadence.least_headroom is not None:
+            self.least_headroom.append(cadence.least_headroom)
         self.names_lapsed_since_step += cadence.lapsed_since_step
+        self.names_with_parallel_certificates += cadence.parallel > 0
         self.names_history_cut_inside_window += cadence.history_cut_inside_window
 
     def as_dict(self) -> dict:
@@ -270,11 +271,9 @@ class SectorCadence:
             "names_in_scope": self.names_in_scope,
             "names_without_history": self.names_without_history,
             "classes": {name: self.classes.get(name, 0) for name in CLASSES},
-            "median_interval_days": _median(self.name_interval_days, 1),
-            "median_interval_to_ceiling": _median(self.name_ratios),
-            "median_renewal_fraction": _median(self.name_fractions),
-            "median_dispersion": _median(self.name_dispersions),
+            "median_least_headroom_days": _median(self.least_headroom, 1),
             "names_lapsed_since_last_step": self.names_lapsed_since_step,
+            "names_with_parallel_certificates": self.names_with_parallel_certificates,
             "names_history_cut_inside_window": self.names_history_cut_inside_window,
         }
 

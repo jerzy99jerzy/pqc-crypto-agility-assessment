@@ -437,7 +437,8 @@ def section_capability(cap: dict | None) -> str:
     return "\n".join(lines)
 
 
-_CADENCE_HEADS = ("Short", "Near ceiling", "Irregular", "Lapsed", "No reissuance")
+_CADENCE_HEADS = ("Ahead", "Last minute", "Lapsed", "No reissuance")
+_CADENCE_KEYS = ("ahead", "last_minute", "lapsed", "no_reissuance")
 
 
 def section_cadence(sectors: dict | None) -> str:
@@ -448,32 +449,46 @@ def section_cadence(sectors: dict | None) -> str:
         return (head + "The aggregate predates 0.18.0 and holds no cadence counts. "
                 "The next collection run records them.\n")
     definition = block.get("definition") or {}
+    if definition.get("method") != "coverage":
+        return (head + "The aggregate was written before 0.20.0, when cadence was "
+                "measured as the interval between issuances, and several certificates "
+                "naming one host read as renewals days apart. Its cadence counts are "
+                "not printed. `pqc-collect --aggregate-only` recomputes them from the "
+                "history the store already holds.\n")
+    def rule(key: str) -> object:
+        value = definition.get(key)
+        return f"{value:g}" if isinstance(value, int | float) else value
+
     lines = [
-        head + f"Each name with an issuance history is put in one class by how its "
+        head + "Each name with an issuance history is put in one class by how its "
         f"certificates were renewed over the {definition.get('window_days')} days before "
-        "it was collected. Short: the median interval between renewals is at most "
-        f"{definition.get('short_max_ratio')} of the validity ceiling in force at the "
-        "earlier issuance. Near ceiling: regular renewals above that. Irregular: the "
-        "share of each certificate's lifetime used before its replacement varies by "
-        f"more than {definition.get('dispersion_max')} of its mean. Lapsed: renewed, "
-        f"with a stretch of at least {definition.get('lapse_min_days')} day without a "
-        "valid certificate. No reissuance: no renewal inside the window, which a "
-        "stagnant name, a new one and one that left public CAs share.",
+        "it was collected. The tool reads coverage, the days on which at least one "
+        "certificate naming the name was valid, and a renewal is a certificate that "
+        "runs past every earlier one. Its headroom is the number of days the earlier "
+        "coverage still had to run when it started, negative after a gap. A renewal "
+        f"is late when it starts with less than {rule('late_max_days')} days left and "
+        f"less than {rule('late_max_share')} of the lifetime of the certificate it "
+        "takes over from. Ahead: no renewal was late. Last minute: at least one was. "
+        "Lapsed: renewed, with a gap of at least "
+        f"{rule('lapse_min_days')} day in coverage. No reissuance: no renewal "
+        "inside the window, which a stagnant name, a new one and one that left public "
+        "CAs share.",
         "",
     ]
     published = block.get("sectors") or {}
     if published:
         lines += ["| Sector | Names | " + " | ".join(_CADENCE_HEADS)
-                  + " | Median interval (days) | Lapsed since the last cut |",
-                  "|---|---:|" + "---:|" * (len(_CADENCE_HEADS) + 2)]
+                  + " | Least headroom, median (days) | Lapsed since the last cut "
+                  "| With parallel certificates |",
+                  "|---|---:|" + "---:|" * (len(_CADENCE_HEADS) + 3)]
         for sector, v in sorted(published.items()):
             classes = v.get("classes") or {}
-            cells = " | ".join(str(classes.get(k, 0)) for k in
-                               ("short", "near_ceiling", "irregular", "lapsed", "no_reissuance"))
-            median = v.get("median_interval_days")
+            cells = " | ".join(str(classes.get(k, 0)) for k in _CADENCE_KEYS)
+            median = v.get("median_least_headroom_days")
             lines.append(f"| {sector} | {v['names_in_scope']} | {cells} "
                          f"| {median if median is not None else 'none'} "
-                         f"| {v.get('names_lapsed_since_last_step', 0)} |")
+                         f"| {v.get('names_lapsed_since_last_step', 0)} "
+                         f"| {v.get('names_with_parallel_certificates', 0)} |")
         lines.append("")
     else:
         lines += ["No sector has enough names with an issuance history to publish.", ""]
@@ -481,11 +496,16 @@ def section_cadence(sectors: dict | None) -> str:
     suppressed = ", ".join(block.get("suppressed_sectors") or []) or "none"
     lines += [
         f"A sector is published when at least {block.get('min_bucket_size')} names have a "
-        f"history. Suppressed on that count: {suppressed}. Lapsed since the last cut "
-        f"counts renewed names whose lapse began on or after the last ceiling cut "
-        f"({steps}). A short interval shows that certificates were issued, not that "
-        "they were deployed, and a provider that renews for its customers shows its "
-        "own automation (`docs/ROTATION-CADENCE.md`).",
+        f"history. Suppressed on that count: {suppressed}. Least headroom is the closest "
+        "a renewal in the window let each renewed name come to expiry, and the column "
+        "gives its median. Lapsed since the last cut counts renewed names whose gap "
+        f"began on or after the last ceiling cut ({steps}). Parallel certificates are "
+        "ones that ended inside coverage another certificate already gave: several "
+        "servers, a CDN or a provider naming the same host. Coverage takes any of them "
+        "as covering the name, so a gap in one of several streams does not show, and "
+        "the lapses are a lower bound. A certificate in the log shows that it was "
+        "issued, not that it was deployed, and a provider that renews for its "
+        "customers shows its own automation (`docs/ROTATION-CADENCE.md`).",
         "",
     ]
     return "\n".join(lines)

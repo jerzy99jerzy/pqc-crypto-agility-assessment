@@ -2,7 +2,8 @@
 
 Project codename: ANANKE.
 
-Version 1.6, 2026-12-23: selection can come from a seed of named entities,
+Version 1.7, 2026-12-27: cadence is read from coverage (0.20.0).
+Version 1.6 (2026-12-23): selection can come from a seed of named entities,
 each sector citing its frame (0.19.0). Version 1.5 (2026-12-22): the aggregate counts names by renewal cadence from the
 issuance history, with a minimum of its own, and `runlog.py` counts crt.sh
 failures from the run logs (0.18.0). Version 1.4 (2026-12-20): the CT source
@@ -95,7 +96,7 @@ flowchart TD
 | `_regime` | Resolves one store to one modality, provenance and first-party flag. A store holding two modalities refuses to aggregate | `MECHANISMS.md` §2 |
 | `config.py` | Reads the milestone from `weights.yaml` in one place, so every consumer computes against the same date | `MECHANISMS.md` §5, §7 |
 | `aggregate` | Host records to sector counts and the decision layer, every observed host counted once as with a certificate, without one, or not collected. Minimum bucket size counted on hosts with a certificate, read from the selection manifest, relaxed only when a source asserted a first-party estate | `MECHANISMS.md` §5 |
-| `cadence.py` | Each name's issuance history to one cadence class, with intervals measured against the validity ceiling in force at each issuance; per sector, published under a minimum counted on the names with a history | `ROTATION-CADENCE.md`, Definition as implemented |
+| `cadence.py` | Each name's issuance history to one cadence class, read from coverage: renewals, the headroom each left and the gaps between them, with certificates that end inside coverage counted as parallel; per sector, published under a minimum counted on the names with a history | `ROTATION-CADENCE.md`, Definition as implemented |
 | disclosure guard | The scope statement as executable code, on structured output and on committed prose. Fails closed | `MECHANISMS.md` §6; `THREAT-MODEL.md`, A1 |
 | `hndl_score.py` | Exposure years against the configured milestone, read from the raw store, weights from config, sector horizon named as an assumption | `MECHANISMS.md` §7 |
 | `handshake_demo.py` | The one component that sends packets to a named host, restricted to hosts declared `self` or `reference` | `MECHANISMS.md` §8; `THREAT-MODEL.md`, A4 |
