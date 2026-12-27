@@ -2,7 +2,8 @@
 
 Project codename: ANANKE. See `README.md` for the naming convention.
 
-Version 15.4, 2026-12-23: section 2.1 describes selection from a seed of named
+Version 15.5, 2026-12-27: section 9.11 records the defect sprint 20 closed.
+Version 15.4 (2026-12-23): section 2.1 describes selection from a seed of named
 entities. Version 15.3 (2026-12-22): section 9.10 records the defect sprint 18
 closed. Version 15.2 (2026-12-20): section 9.9 records the defect sprint 17 closed.
 Version 15.1 (2026-12-20): each claim says in its sentence what it rests on,
@@ -514,6 +515,25 @@ the failures someone had seen. The loop now retries every `OSError` and
 `http.client.HTTPException`, which covers both, and `pqc-runlog` counts broken
 connections as a class of their own, so the next run says how often it
 happens (T24).
+
+### 9.11 Sprint 20: parallel certificates read as renewals
+
+From 0.18.0 the cadence metric measured the interval between successive
+issuances for a name, against the validity ceiling, and how much the share of
+each certificate's lifetime used before the next one varied. It assumed that a
+name carries one certificate at a time. Many carry several: different servers
+under one name, a CDN, a hosting provider, each renewing on its own schedule,
+and their issuances interleave. In the runs of 22 and 24 December 2026 the
+sector medians of the interval came out between 2.9 and 70.3 days, where a
+client renewing 90-day certificates renews every 60. It survived because every
+history in the tests was built from one stream per name, and the first runs
+that kept history were the first data with the real shape. The class is an
+assumption about the subject built into the code and its fixtures alike, so no
+test could catch it. Cadence is now read from coverage, the union of every
+certificate naming the name, so interleaved streams no longer make intervals of
+days: a certificate counts as a renewal only when it runs past every earlier
+one, and the class rests on the headroom each renewal left and the gaps between
+them (`docs/ROTATION-CADENCE.md`).
 
 ## 10. Open items
 

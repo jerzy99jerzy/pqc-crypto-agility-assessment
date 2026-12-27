@@ -462,7 +462,7 @@ pqc-crypto-agility-assessment/
 │   ├── active/
 │   │   └── handshake_demo.py # Modality B: allowlisted targets only, preflight gated
 │   ├── scoring/
-│   │   ├── cadence.py        #   issuance cadence per name and sector, ceiling-relative
+│   │   ├── cadence.py        #   issuance cadence per name and sector, read from coverage
 │   │   ├── hndl_score.py     #   scoring engine, no hardcoded constants
 │   │   └── weights.yaml      #   milestone, weights, sector horizons, assumptions
 │   ├── inventory/
@@ -520,6 +520,7 @@ pqc-crypto-agility-assessment/
 │   ├── test_sprint17.py      #   hosts not collected, issuance history
 │   ├── test_sprint18.py      #   cadence across the 2026 cut, failure classes, rule order
 │   ├── test_sprint19.py      #   selection from a seed of named entities
+│   ├── test_sprint20.py      #   cadence from coverage
 │   ├── validate_sigma.py     # executable checks on the repo itself
 │   ├── validate_spl.py
 │   ├── lint_disclosure.py
@@ -687,11 +688,12 @@ parsed certificate than the threshold the selection manifest recorded (default
 aggregate. The issuance history stays in the raw store; the aggregate carries
 only the cadence counts computed from it. Each name with a history is put in
 one class by how its certificates were renewed over the 730 days before it was
-collected: short, near the ceiling, irregular, lapsed, or not renewed in the
-window, with the interval measured against the validity ceiling in force at
-each issuance. Cadence has its own minimum, counted on the names with a
-history, so a sector can publish cadence while its certificate counts stay
-suppressed. A different `--min-bucket` here fails with exit 2,
+collected: ahead, last minute, lapsed, or not renewed in the window. The class
+is read from coverage, the days on which any certificate naming the name was
+valid, so several certificates for one name do not read as renewals days apart
+as they did before 0.20.0. Cadence has its own minimum, counted on the names
+with a history, so a sector can publish cadence while its certificate counts
+stay suppressed. A different `--min-bucket` here fails with exit 2,
 unless `--min-bucket-override-reason` gives the reason, which the aggregate
 records.
 
@@ -875,9 +877,10 @@ Known gaps that change the published numbers, each with its item in
   that moves published counts (T7). The committed selection manifest predates
   the range that measures it (T21) until the next run adds it.
 - The cadence classes rest on thresholds this project chose and has not yet
-  calibrated against an estate whose automation is known
-  ([`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md)), and the committed
-  aggregate predates them.
+  calibrated against an estate whose automation is known (T33,
+  [`docs/ROTATION-CADENCE.md`](./docs/ROTATION-CADENCE.md)), and the committed
+  aggregate predates them. Coverage counts a name as covered while any
+  certificate naming it is valid, so the lapses it counts are a lower bound.
 - No handshake record is committed and no `self` host is declared (T1, T2).
 - The only real collection, from 2026-08-06, covers one sector of nine, and
   that sector is below the minimum bucket, so the committed aggregate publishes

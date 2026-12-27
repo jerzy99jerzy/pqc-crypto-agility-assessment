@@ -72,8 +72,10 @@ def _hosts_sentence(agg: dict) -> str:
             "collected. The split below counts the first group only.</p>")
 
 
-_CADENCE_HEADS = {"short": "Short", "near_ceiling": "Near ceiling", "irregular": "Irregular",
-                  "lapsed": "Lapsed", "no_reissuance": "No reissuance"}
+_CADENCE_HEADS = {"ahead": "Ahead", "last_minute": "Last minute", "lapsed": "Lapsed",
+                  "no_reissuance": "No reissuance"}
+_CADENCE_TITLE = ('<h2><span class="num">cadence</span>'
+                  "How each sector replaces its certificates</h2>")
 
 
 def _cadence_section(payload: dict) -> str:
@@ -82,21 +84,38 @@ def _cadence_section(payload: dict) -> str:
     published = block.get("sectors") or {}
     if not published:
         return ""
+    definition = block.get("definition") or {}
+    if definition.get("method") != "coverage":
+        return f"""
+{_CADENCE_TITLE}
+<p class="lede">This aggregate was written before 0.20.0, when cadence was measured
+as the interval between issuances, and several certificates naming one host read as
+renewals days apart. Its cadence counts are not shown. <code>pqc-collect
+--aggregate-only</code> recomputes them from the history the store already holds.</p>"""
     heads = "".join(f"<th>{esc(_CADENCE_HEADS[c])}</th>" for c in CADENCE_CLASSES)
     rows = "".join(
         f"<tr><td>{esc(sector)}</td><td class='n'>{esc(v['names_in_scope'])}</td>"
         + "".join(f"<td class='n'>{esc(v['classes'].get(c, 0))}</td>" for c in CADENCE_CLASSES)
-        + f"<td class='n'>{esc(v.get('median_interval_days'))}</td></tr>"
+        + f"<td class='n'>{esc(v.get('median_least_headroom_days'))}</td>"
+        + f"<td class='n'>{esc(v.get('names_with_parallel_certificates', 0))}</td></tr>"
         for sector, v in sorted(published.items()))
-    window = esc((block.get("definition") or {}).get("window_days", "?"))
+    def rule(key: str) -> str:
+        value = definition.get(key, "?")
+        return esc(f"{value:g}" if isinstance(value, int | float) else value)
+
+    window, late, share = rule("window_days"), rule("late_max_days"), rule("late_max_share")
     return f"""
-<h2><span class="num">cadence</span>How each sector replaces its certificates</h2>
+{_CADENCE_TITLE}
 <p class="lede">Names counted by how their certificates were renewed over the last
-{window} days, read from the issuance dates in Certificate Transparency. A lapse is
-a day or more with no valid certificate for the name. Bands are relative to the
-validity ceiling in force at each issuance, so the ceiling cuts of the CA/Browser
-Forum do not read as change in an estate.</p>
-<table class="bands"><thead><tr><th>Sector</th><th>Names</th>{heads}<th>Median interval, days</th></tr></thead>
+{window} days, read from the issuance dates in Certificate Transparency. A name is
+covered while any certificate naming it is valid, and a renewal is a certificate that
+runs past every earlier one. Headroom is how long the earlier coverage still had to
+run when a renewal started. Last minute means at least one renewal with under {late}
+days left and under {share} of the outgoing certificate's lifetime; lapsed means a gap
+of a day or more. Parallel certificates, from several servers, a CDN or a
+provider, end inside coverage and change nothing, so a gap in one of several streams
+does not show.</p>
+<table class="bands"><thead><tr><th>Sector</th><th>Names</th>{heads}<th>Least headroom, median days</th><th>With parallel certificates</th></tr></thead>
 <tbody>{rows}</tbody></table>"""
 
 

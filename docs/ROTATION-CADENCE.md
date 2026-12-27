@@ -1,9 +1,12 @@
 # Rotation cadence as a crypto-agility proxy
 
-Status: counted from 0.18.0. Collection keeps the issuance history from
-0.17.0, and the sector aggregate carries the cadence counts from 0.18.0 (T31).
-The thresholds are this project's judgement and have not been calibrated
-against an estate whose automation is known (open question 3).
+Status: counted from 0.18.0, read from coverage from 0.20.0. Collection keeps
+the issuance history from 0.17.0, and the sector aggregate carries the cadence
+counts from 0.18.0 (T31). The first two field runs showed that the interval
+method of 0.18.0 read several certificates for one name as renewals days
+apart, and 0.20.0 replaced it; the section "Definition as implemented" gives
+both. The thresholds are this project's judgement and have not been
+calibrated against an estate whose automation is known (open question 3).
 Drafted: 2026-08-06
 Companion document: `COMPETITORS.md`
 
@@ -78,45 +81,67 @@ and never folded into it.
 A host is one name, because the collector asks crt.sh about the name itself,
 not about its subdomains.
 
-- **Renewals.** Issuances whose `not_before` falls within one day of each other
-  count as one renewal, so an RSA and an ECDSA certificate issued together, or
-  a precertificate logged apart from its certificate, do not shorten the
-  interval.
-- **Window.** The 730 days before the record was collected. An interval counts
-  when its later renewal falls inside the window.
-- **Interval to ceiling.** Each interval divided by the validity ceiling in
-  force when the earlier certificate was issued: 825 days from 2018-03-01, 398
-  from 2020-09-01, then the SC-081v3 steps of 200, 100 and 47 days. An interval
-  that starts before 2018-03-01 has no ceiling here and is left out.
-- **Dispersion.** The coefficient of variation of the renewal fraction, which is
-  the interval divided by the lifetime of the certificate it replaced. This
-  departs from the variance of the interval in the definition above. An
-  automated client that renews a 90-day certificate after 60 days keeps a
-  fraction of 0.67 when the ceiling falls from 398 to 200 days, while its ratio
-  to the ceiling doubles from 0.15 to 0.30, so dispersion over that ratio would
-  read the rule change as irregularity. A person who renews a yearly
-  certificate a month before it expires keeps a steady fraction too, and a
-  scramble shows as a fraction that varies.
-- **Lapse.** A stretch of at least one day inside the window with no valid
-  certificate for the name, counted on the union of all validity periods, and
-  including a lapse still open when the record was collected.
+### Coverage, from 0.20.0
+
+- **Issuance.** Certificates whose `not_before` falls within one day of each
+  other are one issuance, so an RSA and an ECDSA certificate issued together,
+  or a precertificate logged apart from its certificate, renew the name once.
+- **Coverage.** The union of the validity periods of every certificate naming
+  the name: the days on which at least one of them was valid.
+- **Renewal.** An issuance that ends after the coverage built so far. One that
+  ends inside it is parallel: another server, a CDN or a provider naming the
+  same host, already covered by a longer certificate. It changes nothing.
+- **Headroom.** For each renewal, the days the coverage still had to run when
+  it started. After a gap the headroom is negative, the length of the gap.
+- **Late renewal.** One with less than 7 days of headroom and less than a
+  quarter of the lifetime of the certificate it took over from. The week is
+  what matters for certificates of a month or more. The quarter keeps a
+  six-day certificate renewed at half its life, which is how short-lived
+  certificates are meant to be renewed, from reading as late.
+- **Lapse.** A gap of at least one day in coverage, including one still open
+  when the record was collected.
+- **Window.** The 730 days before the record was collected. A renewal counts
+  when it starts inside the window, a lapse when it ends inside it.
 
 Each name gets one class, decided in this order: no renewal inside the window
-(`no_reissuance`); renewed, with a lapse (`lapsed`); two renewals or more and a
-dispersion above 0.25 (`irregular`); a median interval at most half the
-ceiling (`short`); the rest (`near_ceiling`). The aggregate also counts the
-lapsed names whose lapse began on or after the last ceiling cut before
-collection, so behaviour across the 2026-03-15 step can be read once a run
-holds it.
+(`no_reissuance`); renewed, with a lapse (`lapsed`); at least one late renewal
+(`last_minute`); the rest (`ahead`). The aggregate also counts the lapsed
+names whose gap began on or after the last ceiling cut before collection, so
+behaviour across the 2026-03-15 step can be read once a run holds it.
 
-Per sector the aggregate publishes the names in each class, the names without a
-usable history, the medians of the interval in days, of the interval to
-ceiling, of the renewal fraction and of the dispersion, and the names whose
-kept history was cut inside the window. A sector is published when at least the
+Per sector the aggregate publishes the names in each class, the names without
+a usable history, the median of each renewed name's least headroom, the names
+with at least one parallel certificate in the window, and the names whose kept
+history was cut inside the window. A sector is published when at least the
 minimum number of names have a usable history, the same minimum as the
 certificate counts, counted on the names these counts describe. A sector can
 therefore publish cadence while its certificate counts stay suppressed, which
 is the case when many of its names have no current certificate.
+
+Coverage counts a name as covered while any certificate naming it is valid. A
+lapse in one of several parallel streams does not show, and headroom is
+measured against the longest-running certificate, so the lapses are a lower
+bound and the headroom an upper bound. We judge that the safer error for a
+readiness claim: a lapse the aggregate reports happened.
+
+Headroom is counted in days. The ceiling cuts change how often an estate has to
+renew, and an estate that renews ahead of expiry keeps its headroom across
+them, so a class no longer has to be measured against the ceiling.
+
+### Intervals, 0.18.0 and 0.19.0
+
+The first implementation measured the interval between successive issuances,
+divided by the validity ceiling in force at the earlier one, and the
+dispersion of the share of each certificate's lifetime used before the next
+issuance. It classed names as `short`, `near_ceiling`, `irregular`, `lapsed`
+or `no_reissuance`. It assumed that a name carries one certificate at a time.
+Many carry several, issued on their own schedules, and their issuances
+interleave. In the runs of 22 and 24 December 2026 the sector medians of the
+interval came out between 2.9 and 70.3 days, where a client renewing 90-day
+certificates renews every 60, and the dispersion of interleaved schedules
+reads as irregular renewal whatever each schedule is. An aggregate written by these versions keeps its counts; the
+reports of 0.20.0 do not print them, and `pqc-collect --aggregate-only`
+recomputes them from the history the store holds.
 
 ## Regulatory context that reshapes the metric
 
@@ -133,8 +158,9 @@ The schedule has two consequences for the metric.
 
 **A short interval will stop discriminating.** Once the ceiling forces everyone
 below 100 days, a short median interval no longer separates a capable estate
-from a compliant one. What keeps the signal is the dispersion around the
-interval and the presence of gaps, where manual processes stay visible.
+from a compliant one. What keeps the signal is how close each renewal comes to
+expiry and whether coverage breaks, where manual processes stay visible. From
+0.20.0 those are the measures the classes use.
 
 **The schedule is a natural experiment.** In our judgement, each step down is a
 forced change event with a known date, and an estate that cannot automate will
@@ -145,15 +171,18 @@ change mechanism works. It can be read only if historical records are retained.
 
 ## What this metric does not say
 
-- CT records issuance. A short interval shows that a certificate was minted,
-  and the endpoint may still serve an older one.
+- CT records issuance. A renewal in the log shows that a certificate was
+  minted, and the endpoint may still serve an older one.
 - Cadence indicates a working change mechanism for publicly trusted TLS
   certificates specifically. It says nothing about code-signing keys, embedded
   device certificates, internal PKI, or cryptography at rest.
-- Bands have to be relative to the lifetime ceiling, which moves in March 2026,
-  2027 and 2029. Expressed in absolute days, the same estate would appear to
-  improve without changing anything. Relative bands are an assumption until
-  they are tested on an estate whose automation is known (open question 3).
+- How often an estate renews moves with the lifetime ceiling, in March 2026,
+  2027 and 2029, so the classes rest on headroom and gaps instead. The week
+  and the quarter that make a renewal late are an assumption until they are
+  tested on an estate whose automation is known (open question 3).
+- Coverage takes any certificate naming the name as covering it. A host served
+  by two servers with separate certificates can lapse on one of them, and the
+  log alone cannot say which server a visitor reached.
 - No reissuance inside the window is ambiguous: a stagnant estate, or a
   long-lived certificate issued before the window opened. The two cannot be
   separated without extending the window, so they are reported as one class

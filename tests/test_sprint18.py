@@ -21,6 +21,10 @@ sector's count at both ends of every order.
 Modules are imported whole and their new names read inside each test, and the
 two new modules are imported when a test first reads them, so that against
 0.17.0 every test fails on its own instead of the file failing to load.
+
+Since 0.20.0 the cadence tests below pin the classes read from coverage, the
+method `tests/test_sprint20.py` explains. Each still holds the history it was
+written for.
 """
 
 from __future__ import annotations
@@ -84,21 +88,18 @@ LAPSED = [(_day(2025, 1, 1), 397), (_day(2026, 1, 1), 200), (_day(2026, 9, 1), 2
 
 # --- the cadence of one name -------------------------------------------------------
 
-def test_an_automated_name_stays_short_and_regular_across_the_march_2026_cut():
+def test_an_automated_name_keeps_its_headroom_across_the_march_2026_cut():
     result = cadence.name_cadence(_rows(AUTOMATED), AS_OF)
-    assert result.cadence_class == "short"
-    # Against the ceiling the interval doubles at the cut, 60/398 to 60/200 ...
-    assert round(min(result.ratios), 2) == 0.15 and round(max(result.ratios), 2) == 0.30
-    # ... and the share of each certificate's life used before renewal does not.
-    assert {round(f, 2) for f in result.fractions} == {0.67}
-    assert result.dispersion == pytest.approx(0.0)
-    assert result.lapse_days == []
+    assert result.cadence_class == "ahead"
+    # Renewed 60 days into a 90-day certificate, before the cut and after it.
+    assert {round(h) for h in result.headroom_days} == {30}
+    assert result.lapse_days == [] and result.parallel == 0
 
 
-def test_a_yearly_renewal_that_never_lapses_is_near_the_ceiling():
+def test_a_yearly_renewal_a_month_ahead_is_ahead():
     result = cadence.name_cadence(_rows(MANUAL), AS_OF)
-    assert result.cadence_class == "near_ceiling"
-    assert [round(i) for i in result.intervals_days] == [365, 365, 275]
+    assert result.cadence_class == "ahead"
+    assert [round(h) for h in result.headroom_days] == [32, 32, 122]
     assert result.lapse_days == []
 
 
@@ -122,10 +123,11 @@ def test_certificates_issued_together_count_as_one_renewal():
     for born, life in MANUAL:
         paired += [(born, life), (born + dt.timedelta(hours=3), life)]  # RSA and ECDSA
     result = cadence.name_cadence(_rows(paired), AS_OF)
-    assert [round(i) for i in result.intervals_days] == [365, 365, 275]
+    assert [round(h) for h in result.headroom_days] == [32, 32, 122]
+    assert result.parallel == 0
 
 
-def test_renewals_at_varying_points_of_the_lifetime_are_irregular():
+def test_renewals_that_leave_days_to_spare_are_last_minute():
     spec = [(_day(2025, 1, 1), 90), (_day(2025, 2, 10), 90), (_day(2025, 5, 5), 90),
             (_day(2025, 6, 1), 90), (_day(2025, 8, 25), 90), (_day(2025, 9, 20), 90),
             (_day(2025, 12, 15), 90), (_day(2026, 1, 10), 90), (_day(2026, 4, 5), 90),
@@ -133,8 +135,9 @@ def test_renewals_at_varying_points_of_the_lifetime_are_irregular():
             (_day(2026, 11, 13), 90)]
     result = cadence.name_cadence(_rows(spec), AS_OF)
     assert result.lapse_days == []
-    assert result.dispersion > cadence.CadenceRules().dispersion_max
-    assert result.cadence_class == "irregular"
+    # Every second renewal came four to six days before the coverage ran out.
+    assert round(result.least_headroom) == 4 and result.late_renewals == 6
+    assert result.cadence_class == "last_minute"
 
 
 def test_unreadable_rows_leave_a_name_without_history():
@@ -190,8 +193,8 @@ def test_cadence_is_published_on_its_own_count_and_suppressed_below_it(tmp_path,
     assert list(block["sectors"]) == ["media"]
     media = block["sectors"]["media"]
     assert media["names_in_scope"] == 5
-    assert media["classes"] == {"short": 3, "near_ceiling": 2, "irregular": 0,
-                                "lapsed": 0, "no_reissuance": 0}
+    assert media["classes"] == {"ahead": 5, "last_minute": 0, "lapsed": 0,
+                                "no_reissuance": 0}
     assert block["suppressed_sectors"] == ["legal"]
     assert block["min_bucket_counts"] == "names_in_scope"
     assert block["last_ceiling_step"] == ["2026-03-15"]
@@ -210,7 +213,7 @@ def test_hosts_not_collected_are_left_out_and_hosts_without_history_are_counted(
 def test_the_cadence_block_names_no_issuance(tmp_path, monkeypatch):
     records = [_record(f"a{i}.example.test", "media", AUTOMATED) for i in range(5)]
     payload = _aggregate(tmp_path, monkeypatch, records, min_bucket=5)
-    assert payload["cadence"]["sectors"]["media"]["classes"]["short"] == 5
+    assert payload["cadence"]["sectors"]["media"]["classes"]["ahead"] == 5
     text = json.dumps(payload)
     assert "issuance_history" not in text
     assert "not_before" not in text and '"0001"' not in text
@@ -237,17 +240,17 @@ def _payload_with_cadence() -> dict:
                     "min_bucket_counts": "names_in_scope", "last_ceiling_step": ["2026-03-15"],
                     "suppressed_sectors": ["legal"],
                     "sectors": {"media": {"names_in_scope": 5, "names_without_history": 1,
-                                          "classes": {"short": 3, "near_ceiling": 1,
-                                                      "irregular": 0, "lapsed": 1,
-                                                      "no_reissuance": 0},
-                                          "median_interval_days": 60.0,
-                                          "names_lapsed_since_last_step": 1}}},
+                                          "classes": {"ahead": 3, "last_minute": 1,
+                                                      "lapsed": 1, "no_reissuance": 0},
+                                          "median_least_headroom_days": 30.0,
+                                          "names_lapsed_since_last_step": 1,
+                                          "names_with_parallel_certificates": 2}}},
     }
 
 
 def test_the_markdown_report_prints_the_cadence_table():
     text = build_report.section_cadence(_payload_with_cadence())
-    assert "| media | 5 | 3 | 1 | 0 | 1 | 0 | 60.0 | 1 |" in text
+    assert "| media | 5 | 3 | 1 | 1 | 0 | 30.0 | 1 | 2 |" in text
     assert "Suppressed on that count: legal." in text
     assert "predates 0.18.0" in build_report.section_cadence({"sectors": {}})
 
