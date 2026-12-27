@@ -3,6 +3,71 @@
 All notable changes to this project are documented here.
 Format based on Keep a Changelog; this project uses semantic versioning.
 
+## [0.20.0] - 2026-12-27
+
+Cadence is read from coverage, and a host whose name has no current
+certificate is read on its www name. The committed aggregate holds no cadence
+block and no host read on www, so no committed count changed.
+
+### Fixed
+- **Cadence read several certificates for one name as renewals days apart.**
+  From 0.18.0 the module measured the interval between successive issuances
+  and assumed that a name carries one certificate at a time. Many carry
+  several, for different servers, from a CDN or from a hosting provider, each
+  on its own schedule, and their issuances interleave. In the runs of 22 and
+  24 December 2026 the sector medians of the interval came out between 2.9 and
+  70.3 days, where a client renewing 90-day certificates renews every 60, and
+  the dispersion of interleaved schedules read as irregular renewal. Every
+  history in the tests had one stream per name. Cadence is now read from
+  coverage: a renewal is a certificate that runs past every earlier one, its
+  headroom is the time the earlier coverage still had to run, and a
+  certificate that ends inside coverage is parallel and changes nothing
+  (`docs/METHODOLOGY.md` 9.11).
+- **A site served on its www name alone counted as a host without a
+  certificate.** A target list names an organisation by its domain. In the
+  seed run of 2026-12-24, 77 of the 259 hosts collected had no current
+  certificate on the name listed, and a count of the store on 2026-12-27 found
+  that for 38 of them the last certificate naming it had expired more than a
+  year earlier, or none had ever been logged. When the name has no current
+  certificate, the collector now asks for `www.<name>` and reads that name if
+  it has one (`docs/METHODOLOGY.md` 3).
+
+### Changed
+- Cadence classes are `ahead`, `last_minute`, `lapsed` and `no_reissuance`. A
+  renewal is late with less than 7 days of headroom and less than a quarter of
+  the lifetime of the certificate it took over from, so a six-day certificate
+  renewed at half its life is not late. Per sector the aggregate publishes the
+  classes, the median of each renewed name's least headroom and the names with
+  parallel certificates, in place of the interval medians and the dispersion,
+  and the definition records `"method": "coverage"`.
+- Each crt.sh record carries `identity`, the name its certificates and history
+  were read from, and `names_queried`. A failed www query leaves the host not
+  collected, so the next pass asks again, and `pqc-runlog` counts it with the
+  searches. `--no-www-fallback` turns the second query off. The aggregate
+  counts `hosts_measured_on_www` per sector among the hosts with a
+  certificate, and both reports print it.
+- Neither report prints the cadence counts of an aggregate written by 0.18.0
+  or 0.19.0. Both say that `pqc-collect --aggregate-only` recomputes them from
+  the history the store already holds.
+
+### Known limits
+- Coverage counts a name as covered while any certificate naming it is valid,
+  so a lapse in one of several parallel streams does not show: the lapses are
+  a lower bound and the headroom an upper bound.
+- The week and the quarter that make a renewal late are this project's
+  judgement and have not been calibrated (T33).
+- The www query runs one way. A target listed as `www.<name>` with no current
+  certificate is not asked for as the bare name.
+- The Splunk contract `ananke-splunk/1` is unchanged, and neither the cadence
+  block nor the new host count is exported (T32, T30).
+
+### Verified
+- `make verify` clean: 502 passed, coverage 87.60% (0.19.0: 486 passed,
+  87.20%).
+- All 16 tests in `tests/test_sprint20.py` fail against 0.19.0.
+- `docs/report.md` regenerated from the committed aggregates; only its date
+  changed.
+
 ## [0.19.0] - 2026-12-23
 
 A sample can come from a seed list of named entities instead of a ranking read
